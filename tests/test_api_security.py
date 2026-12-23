@@ -57,6 +57,13 @@ class Boundary(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await self.client.get("/incidents/%2E%2E/report")).status_code, 422)
         self.source.evidence.assert_not_called()
 
+    def test_health_suppresses_unreviewed_errors(self):
+        from backend.collection import failure
+        from backend.splunk_client import SplunkError
+        self.assertEqual(failure(SplunkError("HTTP 403. private diagnostic")), "HTTP 403")
+        self.assertEqual(failure(SplunkError("untrusted server detail")), "Splunk request failed")
+        self.assertEqual(failure(RuntimeError("private database path")), "SQLite error")
+
     async def test_generic_error(self):
         with patch.object(Store, "read", side_effect=RuntimeError("internal-info")):
             r = await self.client.get("/incidents")

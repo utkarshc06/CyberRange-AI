@@ -2,6 +2,7 @@
 import asyncio
 from contextlib import closing
 from datetime import datetime, timezone
+import re
 import sqlite3
 import time
 
@@ -17,7 +18,16 @@ def telemetry(counts, basis):
 
 
 def failure(exc):
-    return str(exc) if isinstance(exc, SplunkError) else "SQLite error"
+    if not isinstance(exc, SplunkError):
+        return "SQLite error"
+    message = str(exc)
+    if message in {"Timed out", "Unavailable", "Direct search cooldown active",
+                   "Invalid evidence fields", "Splunk transport failed. Check host, port, network and TLS.",
+                   "TLS verification failed. Check CA trust and certificate hostname.",
+                   "Splunk connection or read timed out."}:
+        return message
+    status = re.match(r"(?:Fired alert request failed \()?HTTP ([1-5][0-9]{2})\b", message)
+    return "HTTP " + status[1] if status else "Splunk request failed"
 
 
 async def collect(store, source, interval, direct, window, state, stop):

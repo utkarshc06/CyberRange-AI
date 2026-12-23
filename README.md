@@ -39,7 +39,7 @@ For this lab run the following command from the workspace root.
 .\.venv\Scripts\python.exe -m backend.test_connection --lab
 ```
 
-Enter the cyberrange_api password only in the masked CyberRange AI dialog. The process clears its temporary password environment variable after the check. Never paste credentials into shell commands or chat.
+Enter the cyberrange_api password only in the masked CyberRange AI dialog. The masked prompt passes the password directly to the pinned client. Never paste credentials into shell commands or chat.
 
 Lab mode connects only to 192.168.19.128 on 8089. The local Git-ignored splunk-lab.pem contains only the public leaf certificate. Python verifies the chain against that leaf, checks the name SplunkServerDefaultCert and compares the live SHA-256 fingerprint with the independently verified value in backend/lab_tls.py before sending credentials. No Windows trust changes are needed. If the certificate changes, stop and independently verify its replacement on the VM before updating the pin and public certificate. Never copy server.pem, which can contain private key material.
 
@@ -331,3 +331,5 @@ The model adapter reconstructs the outbound packet from approved guide entries a
 Ollama gets a 30-second HTTP timeout with a 33-second outer deadline for cold loads. Dashboard investigation requests allow 36 seconds. One inference runs per application at a time. A busy model returns deterministic results immediately. There are no automatic retries. An unsuccessful packet waits 30 seconds before another attempt. The local request specifies a 4096-token context and a 512-token output budget. The daemon controls actual hardware allocation.
 
 The masked lab login passes the password directly to the pinned client. It does not populate process environment variables. The reusable Basic authorization value remains sensitive in memory. The Splunk transport checks the complete reviewed request, including the window and output mode, before connecting.
+
+Health responses expose only reviewed failure categories or HTTP status codes. Unexpected exception messages are suppressed.
