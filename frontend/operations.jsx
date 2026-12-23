@@ -207,7 +207,7 @@ export function Operations({ health }) {
     </>
   );
 }
-export function Coverage({ data }) {
+export function Coverage({ data, open }) {
   const rows = data.coverage.map((t) => ({
     ...t,
     ids: data.items.filter((i) => i.techniques.includes(t.id)).map((i) => i.id),
@@ -230,22 +230,18 @@ export function Coverage({ data }) {
         ICMP validation alone contribute no techniques.
       </p>
       {rows.map((t) => (
-        <div className="row" key={t.id}>
+        <div className="row technique" key={t.id}>
           <b className="tag w-24 shrink-0">{t.id}</b>
           <div>
             <h3>{t.name}</h3>
             <p>Implemented</p>
+            <progress aria-label={t.id+" observed incidents"} max={Math.max(data.items.length,1)} value={t.ids.length}/>
           </div>
           <div className="ml-auto text-right">
             {t.ids.length ? (
               <>
                 <b className="good">{t.ids.length} observed</b>
-                <p>
-                  {t.ids
-                    .slice(0, 5)
-                    .map((i) => "#" + i)
-                    .join(" ")}
-                </p>
+                <div className="flex flex-wrap gap-2 justify-end">{t.ids.slice(0,5).map(i=><button className="link" key={i} onClick={()=>open(i)}>#{i}</button>)}</div>
               </>
             ) : (
               <p>Not observed</p>

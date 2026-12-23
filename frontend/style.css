@@ -621,3 +621,11 @@ meter {accent-color:var(--mint);width: min(17vw,150px);flex-shrink:0}
 .provider-state {display:flex;gap:12px;align-items:center;flex-wrap:wrap;background:#0b1623;padding:14px;border-radius:8px;margin:16px 0;font-size:13px}
 .provider-state strong {color:var(--mint);overflow-wrap:anywhere}
 .provider-state span:last-child {margin-left:auto}
+
+.catalog{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:16px}
+.catalog b{font-size:12px}
+.catalog dl{display:grid;grid-template-columns:85px 1fr;gap:9px;padding:16px 0;margin:14px 0;border-block:1px solid var(--line);font-size:13px}
+.catalog dt{color:var(--muted)}
+.technique progress{accent-color:var(--mint);width:min(25vw,235px);height:7px}
+.technique>div:last-child{max-width:35%}
+@media(max-width:550px){.technique{flex-wrap:wrap}.technique>div:last-child{max-width:100%}}

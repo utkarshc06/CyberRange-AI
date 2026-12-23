@@ -14,15 +14,8 @@ import {
   TriangleAlert,
   Search,
   Radio,
-  LockKeyhole,
   Network,
-  Terminal,
-  Monitor,
-  Globe,
   Radar,
-  FlaskConical,
-  ArrowUpRight,
-  BookOpen,
   Download,
   Send,
   ChevronLeft,
@@ -45,24 +38,6 @@ const pages = [
 ];
 const icons = [LayoutDashboard, Layers, ScanLine, Bot, Network, Radar, Server];
 const tones = ["#59d6c1", "#ff886f", "#8aaeff", "#bea2ff"];
-const ruleIcons = [
-  LockKeyhole,
-  Network,
-  Terminal,
-  Monitor,
-  Globe,
-  Radar,
-  FlaskConical,
-];
-const criteria = [
-  "5 SSH password failures from one IP in 15 minutes",
-  "20 distinct TCP ports per source and target in 5 minutes",
-  "PowerShell with encoding or Base64 markers",
-  "5 failed Windows logins on one host in 5 minutes",
-  "5 login POST failures (401) per IP in 5 minutes",
-  "3 distinct discovery commands on one host in 5 minutes",
-  "Signature 1000001 · ICMP lab validation only",
-];
 const stamp = (t) =>
   new Date(t * 1000).toISOString().slice(0, 19).replace("T", " ") + " UTC";
 const api = async (path, body) => {
@@ -309,26 +284,46 @@ function Queue({ items, open, more }) {
     </section>
   );
 }
-function Rules({ rules }) {
-  return (
+function Rules({ rules,items }) {
+  const [scope,choose]=useState("");
+  const [source,filter]=useState("");
+  const visible=rules.filter(r=>(!scope||r.live===scope)&&(!source||r.source===source));
+  return <>
     <section className="panel">
-      <h2>Reviewed detection catalog</h2>
-      <p className="mt-2">
-        Local rule definitions. Saved alert visibility depends on Splunk
-        permissions.
-      </p>
-      {rules.map((r, i) => (
-        <div className="row" key={r.report}>
-          <Glyph icon={ruleIcons[i]} tone={i % 4} />
-          <div>
-            <h3>{r.report}</h3>
-            <p>{criteria[i]}</p>
-          </div>
-          <span className="ml-auto tiny hidden lg:block">{r.alert}</span>
+      <div className="spread flex-wrap gap-3">
+        <h2>Reviewed detection catalog</h2>
+        <div className="flex gap-2 flex-wrap">
+          <select aria-label="Validation status" value={scope} onChange={e=>choose(e.target.value)}>
+            <option value="">All validation states</option>
+            {["Live verified","Partial","Unverified"].map(s=><option key={s}>{s}</option>)}
+          </select>
+          <select aria-label="Required source" value={source} onChange={e=>filter(e.target.value)}>
+            <option value="">All sources</option>
+            {[...new Set(rules.map(r=>r.source))].map(s=><option key={s}>{s}</option>)}
+          </select>
         </div>
-      ))}
+      </div>
+      <p className="mt-3">Showing {visible.length} of {rules.length} rules · Partial means related telemetry only. Severity is the base signal weight, before incident scoring. ATT&amp;CK lists possible mappings.</p>
     </section>
-  );
+    <div className="catalog">
+      {visible.map(r=><section className="panel" key={r.report}>
+        <div className="spread gap-2 flex-wrap">
+          <span className="tag">{r.source}</span>
+          <b className={r.live==="Live verified"?"good":r.live==="Partial"?"Medium":"tiny"}>{r.live}</b>
+        </div>
+        <h2 className="my-3">{r.report}</h2>
+        <p>{r.description}</p>
+        <dl>
+          <dt>Threshold</dt><dd>{r.threshold}</dd>
+          <dt>Severity</dt><dd>{r.severity} base points {r.severity===0 && "· Validation only"}</dd>
+          <dt>ATT&amp;CK</dt><dd>{r.techniques.join(" · ")||"No mapping"}</dd>
+          <dt>Review</dt><dd>{r.offline} · {items.filter(x=>x.detections.includes(r.report)).length} direct incidents in snapshot</dd>
+        </dl>
+        <p>{r.limitation}</p>
+      </section>)}
+    </div>
+    {!visible.length && <p role="status">No rules match these filters. Choose another source or validation state.</p>}
+  </>
 }
 function Result({ data }) {
   return (
@@ -813,11 +808,6 @@ function App() {
               </span>
             </p>
           </div>
-          <a className="nav" href="/docs" target="_blank" rel="noreferrer">
-            <BookOpen />
-            API docs
-            <ArrowUpRight className="ml-auto" />
-          </a>
         </div>
       </aside>
       <main>
@@ -857,7 +847,7 @@ function App() {
               </p>
             </div>
             <div className="flex gap-2">
-              {(page < 2 || page === 5) && !id && (
+              {(page <= 2 || page === 5) && !id && (
                 <label className="control">
                   <CalendarDays />
                   <select
@@ -953,7 +943,7 @@ function App() {
                 ) : (
                   <Queue items={items} open={(n) => go(1, n)} />
                 ))}
-              {page === 2 && <Rules rules={rules} />}
+              {page === 2 && <Rules rules={rules} items={items} />}
               {page === 3 && <Chat items={items} id={id} provider={provider} sync={syncProvider}/>}
               {page === 4 && (
                 <>
@@ -966,7 +956,7 @@ function App() {
                   <Operations health={health} />
                 </>
               )}
-              {page === 5 && <Coverage data={data} />}
+              {page === 5 && <Coverage data={data} open={id=>go(1,id)} />}
               {page === 6 && <Settings provider={provider} check={async()=>{const status=await api("/ai/ollama-status",{});set(prev=>prev ? {...prev,provider:status}:prev)}} />}
               <footer className="spread flex-wrap gap-2">
                 <span>Read-only collection · Local analyst reviews</span>

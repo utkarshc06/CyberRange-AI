@@ -57,6 +57,11 @@ try {
   await click("Reset");
   await click("Detection rules");
   await page.getByText("Reviewed detection catalog").waitFor();
+  await page.getByLabel("Validation status").selectOption("Live verified");
+  await page.getByText("SOC-006 - System Discovery").waitFor();
+  assert.equal(await page.locator(".catalog section").count(),1);
+  await page.getByLabel("Required source").selectOption("Linux sshd");
+  await page.getByText(/No rules match/).waitFor();
   await page.setViewportSize({ width: 390, height: 844 });
   await click("Navigation");
   await click("Overview");

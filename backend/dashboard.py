@@ -29,6 +29,7 @@ def snapshot(path, hours):
                               else "Other fired alert", triggered=ts, status="New" if status == "open" else status,
                               origin="direct" if events else "fired", score=risk.get("score"),
                               level=risk.get("level"), count=min(1000,len(events)),
+                              detections=sorted({e["detection"] for e in events[:1000] if e["detection"]}),
                               techniques=[t["id"] for t in risk.get("techniques", [])],
                               authorized_lab=bool(events) and len(events)<=1000 and
                                   all(e["authorized_lab"] for e in events),

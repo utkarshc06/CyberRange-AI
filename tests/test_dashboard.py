@@ -70,3 +70,15 @@ class Dashboard(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(d["observed"],[])
         self.assertNotIn("analyst-only",(await self.client.get("/incidents/1/report")).text)
         self.assertNotIn("analyst-only",(await self.client.post("/incidents/1/analysis")).text)
+
+    async def test_catalog_is_separate_from_evidence(self):
+        rules = (await self.client.get("/rules")).json()
+        self.assertEqual([r["report"][:7] for r in rules if r["live"]=="Live verified"], ["SOC-006"])
+        self.assertEqual(rules[6]["severity"], 0)
+        self.assertEqual(rules[6]["techniques"], [])
+        self.assertIn("XML",rules[2]["limitation"])
+        self.source.fired.return_value = [("trigger",rules[5]["alert"],int(time.time()))]
+        Store(self.path).ingest(self.source)
+        item = (await self.client.get("/dashboard")).json()["items"][0]
+        self.assertEqual(item["techniques"], [])
+        self.assertEqual(item["detections"], [])

@@ -9,6 +9,7 @@ from fastapi import FastAPI, HTTPException, Query
 from .local_requests import LocalRequests
 from .reviews import history, install_reviews, migrate_reviews
 
+from .catalog import catalog
 from .collection import collect, telemetry
 from .evidence import migrate, investigation, observations
 from .reports import report
@@ -112,7 +113,7 @@ def create_app(source, path=DB, interval=60, *, direct=False, window=300, demo_s
 
     @app.get("/rules")
     def rules():
-        return [{"report": name, "alert": ALERTS[i]} for i, name in RULES.items()]
+        return catalog()
 
     @app.get("/detections")
     def detections(limit: int = Query(50, ge=1, le=200),
