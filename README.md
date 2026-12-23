@@ -134,6 +134,10 @@ Reports are generated automatically on request from the local detail snapshot. N
 
 Default mode is deterministic, with no model or outbound AI traffic. Set process variables before starting backend.serve and restart after a change. Never commit keys, put them in browser code or paste them into commands. No dotenv loader is used. The existing Python 3.15.1 environment and HTTPX support both providers without new Python packages.
 
+### Phase 8.1 ? Local Qwen prioritization
+
+The provider remains off by default. Setting SOC_PROVIDER to ollama selects qwen3:4b when SOC_MODEL is unset. Requests go to http://127.0.0.1:11434/api/chat with streaming disabled. For qwen3:4b the adapter disables thinking to keep the structured selection within the output budget. Incomplete responses and invalid selections fall back to local deterministic analysis. A failed selection is cached for 30 seconds.
+
 For [local Ollama](https://docs.ollama.com/api/chat), install a local model supporting structured JSON. Start Ollama on its default loopback interface with cloud features disabled (OLLAMA_NO_CLOUD=1 on the Ollama server). Use the installed local tag. The backend trusts the local daemon to run locally.
 
 ```powershell
@@ -191,7 +195,7 @@ Open [Security overview](http://127.0.0.1:8765/). Omit --direct for fired alerts
 
 ### Phase 5 and 6 validation scope
 
-The provider adapters were tested with mocked HTTP. A live Gemini or Ollama account was not used. Browser and API tests use isolated databases. No live Splunk searches or changes to live evidence are required for these phases. Remaining operational checks include validating a real positive incident and, if enabled, the chosen model deployment.
+The provider adapters were tested with mocked HTTP. A separate synthetic API check with local qwen3:4b verified validated prioritization and cache reuse. The first request fell back to deterministic analysis. Gemini remains mock-tested only. Browser and API tests use isolated databases. No live Splunk searches or changes to live evidence are required for these phases. Remaining operational checks include validating a real positive incident and, if enabled, the chosen model deployment.
 
 
 ## Phase 7 | Telemetry and live integration

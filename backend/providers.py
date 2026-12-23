@@ -57,22 +57,31 @@ class Gemini(Remote):
         return data["candidates"][0]["content"]["parts"][-1]["text"]
 
 
+QWEN_MODEL = "qwen3:4b"
+
+
 class Ollama(Remote):
     name = "ollama"
 
     def request(self, prompt):
-        return "http://127.0.0.1:11434/api/chat", {}, {
+        body = {
             "model": self.model, "stream": False, "format": SCHEMA,
             "messages": [{"role": "user", "content": prompt}],
             "options": {"temperature": 0, "num_predict": 512}}
 
+        if self.model == QWEN_MODEL:
+            body["think"] = False
+        return "http://127.0.0.1:11434/api/chat", {}, body
+
     def extract(self, data):
+        if data.get("done") is not True or data.get("done_reason", "stop") != "stop":
+            raise ValueError
         return data["message"]["content"]
 
 
 def configured():
     name = os.getenv("SOC_PROVIDER", "none").strip().lower()
-    model = os.getenv("SOC_MODEL", "")
+    model = os.getenv("SOC_MODEL", QWEN_MODEL if name == "ollama" else "")
     if name == "none":
         return None, "disabled"
     if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,95}", model):

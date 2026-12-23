@@ -122,6 +122,27 @@ class CopilotTests(unittest.IsolatedAsyncioTestCase):
             os.environ["SOC_MODEL"] = "../path"
             self.assertIsNone(configured()[0])
 
+    def test_ollama_default(self):
+        with patch.dict(os.environ, SOC_PROVIDER="ollama", clear=True):
+            provider, status = configured()
+            self.assertEqual(status, "configured")
+            url, headers, body = provider.request("synthetic")
+            self.assertEqual(url, "http://127.0.0.1:11434/api/chat")
+            self.assertEqual(headers, {})
+            self.assertEqual(body["model"], "qwen3:4b")
+            self.assertIs(body["think"], False)
+            self.assertIs(body["stream"], False)
+            self.assertNotIn("tools", body)
+            os.environ["SOC_MODEL"] = "local"
+            self.assertNotIn("think", configured()[0].request("synthetic")[2])
+            os.environ["SOC_MODEL"] = "qwen3:cloud"
+            self.assertIsNone(configured()[0])
+
+    def test_ollama_incomplete(self):
+        for fields in [{}, {"done": False}, {"done": True, "done_reason": "length"}]:
+            with self.assertRaises(ValueError):
+                Ollama("qwen3:4b").extract(dict(fields, message={"content": "{}"}))
+
     async def test_wire(self):
         client = httpx.AsyncClient
         choice = dict(order=[3], focus=3, check=0)
@@ -133,7 +154,7 @@ class CopilotTests(unittest.IsolatedAsyncioTestCase):
                     body = {"candidates":[{"content":{"parts":[{"text":json.dumps(choice)}]}}]}
                 else:
                     self.assertEqual(request.url.host,"127.0.0.1")
-                    body = {"message":{"content":json.dumps(choice)}}
+                    body = {"done": True, "message":{"content":json.dumps(choice)}}
                 return httpx.Response(200,json=body)
             with patch("backend.providers.httpx.AsyncClient",
                        side_effect=lambda **kw:client(transport=httpx.MockTransport(respond), **kw)):
