@@ -29,6 +29,9 @@ class Engine:
         self.calls = deque()
         self.busy = False
         self.last = "untested"
+        self.checked = None
+        self.availability = "Unchecked"
+        self.probing = False
 
     async def guard(self, request: Request, response: Response):
         response.headers["Cache-Control"] = "no-store"
@@ -44,6 +47,7 @@ class Engine:
 
     async def analyze(self, data):
         result, packet = facts(data)
+        result["inference_ms"] = None
         if not packet:
             return result
         ids = [p["id"] for p in packet]
@@ -64,6 +68,7 @@ class Engine:
             else:
                 self.busy = True
                 choice = None
+                started = time.monotonic()
                 try:
                     deadline = Ollama.request_timeout + 3 if isinstance(self.provider, Ollama) else 13
                     async with asyncio.timeout(deadline):
@@ -76,6 +81,10 @@ class Engine:
                     self.last = result["reason"] = "provider unavailable or invalid"
                 finally:
                     self.busy = False
+                    result["inference_ms"] = round((time.monotonic()-started)*1000)
+                    if isinstance(self.provider, Ollama):
+                        self.checked = int(time.time())
+                        self.availability = "Inference verified" if choice else "Inference failed"
                 self.cache[key] = (time.monotonic() + (300 if choice else 30), choice)
                 if len(self.cache) > 64:
                     self.cache.popitem(last=False)
@@ -132,9 +141,30 @@ def install(app, path, detail, demo=False):
     @app.get("/ai/status")
     async def status():
         return dict(provider=engine.provider.name if engine.provider else None,
+                    model=engine.provider.model if isinstance(engine.provider, Ollama) else None,
+                    availability=engine.availability, checked=engine.checked, busy=engine.busy,
                     configuration=engine.status, last_attempt=engine.last,
                     fallback=not engine.provider or engine.last=="provider unavailable or invalid",
                     external=bool(engine.provider and engine.provider.name=="gemini"))
+
+    @router.post("/ai/ollama-status")
+    async def probe(request: Request):
+        if request.headers.get("origin") != "http://" + request.headers["host"]:
+            raise HTTPException(403, "Local dashboard required")
+        if not isinstance(engine.provider, Ollama):
+            raise HTTPException(409, "Local provider disabled")
+        if engine.busy or engine.probing:
+            raise HTTPException(429, "Provider busy")
+        engine.probing = True
+        try:
+            installed = await engine.provider.available()
+            engine.availability = "Model installed" if installed else "Model missing"
+        except Exception:
+            engine.availability = "Check failed"
+        finally:
+            engine.probing = False
+            engine.checked = int(time.time())
+        return await status()
 
     async def snapshot(iid):
         return await asyncio.to_thread(detail, iid)
@@ -147,14 +177,14 @@ def install(app, path, detail, demo=False):
     async def summary(incident_id: int):
         result = await analysis(incident_id)
         return {k:result[k] for k in ("incident_id","timestamp","summary","mode","provider","reason",
-                                     "scope","confidence")} | {"references": [
+                                     "scope","confidence","inference_ms")} | {"references": [
             f["references"][0] for f in result["findings"]]}
 
     @router.post("/incidents/{incident_id}/recommendations")
     async def recommendations(incident_id: int):
         result = await analysis(incident_id)
         return {k:result[k] for k in ("incident_id","timestamp","recommendations","mode","provider",
-                                      "reason","findings")}
+                                      "reason","findings","inference_ms")}
 
     @router.post("/copilot")
     async def ask(body: Question):

@@ -32,7 +32,7 @@ import {
   X,
 } from "lucide-react";
 import "./style.css";
-import { Pulse, Operations, Coverage, Settings } from "./operations.jsx";
+import { Pulse, Operations, Coverage, Settings, ProviderState } from "./operations.jsx";
 
 const pages = [
   "Overview",
@@ -66,6 +66,7 @@ const criteria = [
 const stamp = (t) =>
   new Date(t * 1000).toISOString().slice(0, 19).replace("T", " ") + " UTC";
 const api = async (path, body) => {
+  const started=performance.now();
   const r = await fetch(path, {
     cache: "no-store",
     signal: AbortSignal.timeout(body ? 36000 : 17000),
@@ -83,7 +84,9 @@ const api = async (path, body) => {
         ? "Request limit reached. Retry in a minute."
         : "Request failed (" + r.status + "). Try again.",
     );
-  return r.json();
+  const result=await r.json();
+  if(body && result.mode) result.response_ms=Math.round(performance.now()-started);
+  return result;
 };
 function Glyph({ icon: Icon, tone = 0 }) {
   return (
@@ -337,6 +340,12 @@ function Result({ data }) {
             ? data.provider + " · AI prioritization"
             : "Deterministic"}
       </span>
+      <div className="flex gap-3 flex-wrap tiny">
+        {data.reason==="cached" && <b className="good">Cached selection</b>}
+        {data.mode==="deterministic" && data.reason?.startsWith("provider") && <b className="Medium">Deterministic fallback</b>}
+        {data.response_ms!=null && <span>Response {data.response_ms} ms</span>}
+        {data.inference_ms!=null && <span>Model request {data.inference_ms} ms</span>}
+      </div>
       <h3>{data.answer || data.summary}</h3>
       <p>
         {data.reason} {data.scope}
@@ -426,7 +435,12 @@ function Review({d,onSave}) {
     {d.reviews.truncated && <p>Showing latest 50 reviews.</p>}
   </section>
 }
-function Detail({ id, back, chat, saved }) {
+function Progress({provider}) {
+  const [seconds,increment]=useState(0);
+  useEffect(()=>{const timer=setInterval(()=>increment(s=>s+1),1000);return ()=>clearInterval(timer)},[]);
+  return <p role="status" className="mt-3">Reviewing evidence · {provider || "Local checks"} · {seconds}s elapsed</p>
+}
+function Detail({ id, back, chat, saved, provider, sync }) {
   const [d, set] = useState(),
     [result, show] = useState(),
     [err, error] = useState(""),
@@ -453,6 +467,7 @@ function Detail({ id, back, chat, saved }) {
     error("");
     try {
       show(await api(url + "/analysis", {}));
+      sync();
     } catch (e) {
       error(e.message);
     } finally {
@@ -489,7 +504,8 @@ function Detail({ id, back, chat, saved }) {
                 Report
               </a>
             </div>
-            {result && <Result data={result} />}
+            {busy && <Progress provider={provider.model || provider.provider}/>}
+            {!busy && result && <Result data={result} />}
           </section>
           <Review d={d} onSave={value=>{set(value);saved()}}/>
           <section className="panel">
@@ -573,7 +589,7 @@ function Detail({ id, back, chat, saved }) {
     </>
   );
 }
-function Chat({ items, id, provider }) {
+function Chat({ items, id, provider, sync }) {
   const [target, select] = useState(id || ""),
     [text, edit] = useState(""),
     [history, set] = useState([]),
@@ -591,6 +607,7 @@ function Chat({ items, id, provider }) {
     } catch (e) {
       data = { answer: e.message };
     }
+    sync();
     set((h) => [{ q, data, target }, ...h].slice(0, 20));
     wait(false);
   }
@@ -611,6 +628,7 @@ function Chat({ items, id, provider }) {
           ))}
         </select>
       </div>
+      <ProviderState provider={provider} />
       <p className="my-4">
         Read-only local evidence · {provider.provider || "Deterministic mode"} ·{" "}
         {provider.external
@@ -626,7 +644,7 @@ function Chat({ items, id, provider }) {
       >
         <input
           className="control grow min-w-0"
-          maxLength={500}
+          aria-label="Investigation question" maxLength={500}
           placeholder="Ask about an incident or today's activity"
           value={text}
           onChange={(e) => edit(e.target.value)}
@@ -660,7 +678,7 @@ function Chat({ items, id, provider }) {
           </button>
         ))}
       </div>
-      {busy && <p className="mt-4">Reviewing evidence…</p>}
+      {busy && <Progress provider={provider.model || provider.provider}/>}
       {history.map((x, i) => (
         <div key={history.length - i} className="mt-6">
           <b>
@@ -717,6 +735,9 @@ function App() {
   }
   const { data, health, rules, provider } = info || {},
     items = data?.items || [];
+  function syncProvider(){
+    api("/ai/status").then(provider=>set(prev=>prev ? {...prev,provider}:prev)).catch(()=>{});
+  }
   const title = page === 1 && id ? "Incident #" + id : pages[page];
   const demo = health?.mode === "demo" || location.port === "8766";
   const online = health?.status === "ok" && !error;
@@ -924,6 +945,7 @@ function App() {
                   <Detail
                     key={id + "-" + manual}
                     id={id}
+                    provider={provider} sync={syncProvider}
                     saved={()=>refresh(v=>v+1)}
                     back={() => go(1)}
                     chat={() => go(3, id)}
@@ -932,7 +954,7 @@ function App() {
                   <Queue items={items} open={(n) => go(1, n)} />
                 ))}
               {page === 2 && <Rules rules={rules} />}
-              {page === 3 && <Chat items={items} id={id} provider={provider} />}
+              {page === 3 && <Chat items={items} id={id} provider={provider} sync={syncProvider}/>}
               {page === 4 && (
                 <>
                   <Pulse
@@ -945,7 +967,7 @@ function App() {
                 </>
               )}
               {page === 5 && <Coverage data={data} />}
-              {page === 6 && <Settings provider={provider} />}
+              {page === 6 && <Settings provider={provider} check={async()=>{const status=await api("/ai/ollama-status",{});set(prev=>prev ? {...prev,provider:status}:prev)}} />}
               <footer className="spread flex-wrap gap-2">
                 <span>Read-only collection · Local analyst reviews</span>
                 <span>Snapshot {stamp(data.end)}</span>

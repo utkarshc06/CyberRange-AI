@@ -256,13 +256,27 @@ export function Coverage({ data }) {
     </section>
   );
 }
-export function Settings({ provider: p }) {
+export function ProviderState({provider:p}) {
+  return <div className="provider-state">
+    <strong>{p.provider==="ollama" ? "Ollama · "+p.model : p.provider || "Deterministic only"}</strong>
+    <span>{p.provider==="ollama" ? (p.busy ? "Inference in progress" : p.availability) : "Ollama disabled"}</span>
+    {p.checked && <span className="tiny">Last checked {date(p.checked)}</span>}
+  </div>
+}
+export function Settings({ provider: p, check }) {
+  const [busy,wait]=React.useState(false), [error,fail]=React.useState("");
+  async function verify(){
+    wait(true);fail("");
+    try {await check()} catch(e){fail(e.message)} finally {wait(false)}
+  }
   return (
     <section className="panel">
       <h2>AI provider settings</h2>
+      <ProviderState provider={p}/>
+      {p.provider==="ollama" && <button className="control" disabled={busy} onClick={verify}>{busy?"Checking…":"Check local model"}</button>}
+      {error && <p role="alert">{error}</p>}
       <p className="my-3">
-        Read-only configuration. Connection status comes from actual analysis
-        attempts.
+        An installed model confirms local availability. Only successful analysis verifies inference.
       </p>
       <Rows
         values={{

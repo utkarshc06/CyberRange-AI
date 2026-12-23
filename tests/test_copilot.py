@@ -118,6 +118,36 @@ class CopilotTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(result["mode"], "deterministic")
             self.assertNotIn("invented", json.dumps(result))
 
+    async def test_local_model_check(self):
+        client = await self.connect(Ollama("qwen3:4b"))
+        headers = {"Origin":"http://localhost"}
+        route = "/ai/ollama-status"
+        self.assertEqual((await self.client.post(route,headers=headers)).status_code,409)
+        self.assertEqual((await client.post(route)).status_code,403)
+        original = httpx.AsyncClient
+        requests = []
+        def answer(req):
+            requests.append((str(req.url),req.method,req.content))
+            return httpx.Response(200,json={"models":[{"name":"qwen3:4b"},{"name":"other-model"}]})
+        with patch("backend.providers.httpx.AsyncClient",
+                   side_effect=lambda **kw:original(transport=httpx.MockTransport(answer), **kw)):
+            self.assertIsNone((await client.get("/ai/status")).json()["checked"])
+            r = await client.post(route,headers=headers)
+        self.assertEqual(requests,[("http://127.0.0.1:11434/api/tags","GET",b"")])
+        self.assertEqual(r.json()["availability"],"Model installed")
+        self.assertNotIn("other-model",r.text)
+
+    async def test_latency_only_on_model_request(self):
+        provider = Ollama("qwen3:4b")
+        provider.select = AsyncMock(return_value=dict(order=[1],focus=1,check=0))
+        client = await self.connect(provider)
+        first = (await client.post("/incidents/1/summary")).json()
+        second = (await client.post("/incidents/1/recommendations")).json()
+        self.assertIsInstance(first["inference_ms"],int)
+        self.assertIsNone(second["inference_ms"])
+        self.assertEqual(second["reason"],"cached")
+        self.assertEqual((await client.get("/ai/status")).json()["availability"],"Inference verified")
+
     async def test_bad_outputs(self):
         for invalid in [None, "confirmed compromise", dict(order=[3],focus=3,check=0),
                         dict(order=[1],focus=1,check=0,score=100),

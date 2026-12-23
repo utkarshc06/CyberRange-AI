@@ -343,3 +343,5 @@ Read the [security policy](SECURITY.md), [threat model](docs/threat-model.md) an
 ### Phase 8.4 | Analyst workspace
 
 The first launch adds analyst_reviews and its index. Back up SQLite before upgrading. Existing open cases display as New. Status and timestamped analyst notes are local. Notes are excluded from reports, model requests and evidence. Reports include case status. The latest 50 reviews appear in the workspace. Review writes require a matching browser origin, a dashboard header, a current revision and a bounded JSON body. This is still a single-operator application. Save drafts before navigating or refreshing.
+
+AI settings provides an explicit local model check when Ollama is configured. It queries only the fixed loopback tags endpoint with no evidence. The last timestamped result distinguishes installation from successful inference. Copilot shows end-to-end response time separately from provider request time. Cached selections carry no new inference duration.

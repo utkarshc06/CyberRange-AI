@@ -94,3 +94,5 @@ All six rules below have offline regression coverage. None has a confirmed posit
 Obtain separate explicit approval for any production SPL change or fresh controlled activity. Keep thresholds, collection bounds and sensor configuration unchanged. Use the project virtual environment for offline regression tests and Chrome smoke tests. Run the frontend build after UI changes.
 
 Phase 8.4 adds POST /incidents/{id}/review for local status and notes. It shares the JSON size limit, requires an exact local Origin and X-SOC-Review header, and checks the current revision under a SQLite write transaction. Notes are sensitive local annotations, excluded from provider packets and report text. The collection interface remains read-only.
+
+POST /ai/ollama-status requires the same origin and investigation budget. Only a configured local Ollama provider can issue the fixed, bounded, proxy-free model inventory check. It returns the configured name and check state. Refreshing the dashboard does not probe the daemon.

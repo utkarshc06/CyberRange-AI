@@ -98,6 +98,23 @@ QWEN_MODEL = "qwen3:4b"
 
 class Ollama(Remote):
     name = "ollama"
+
+    async def available(self):
+        """Explicit local check, no prompt, evidence or model list returned."""
+        async with asyncio.timeout(3), httpx.AsyncClient(timeout=2, trust_env=False,
+                follow_redirects=False) as client:
+            async with client.stream("GET", "http://127.0.0.1:11434/api/tags",
+                                     headers={"Accept-Encoding": "identity"}) as response:
+                if response.status_code != 200 or response.headers.get("content-encoding", "identity") != "identity":
+                    raise ValueError
+                data = bytearray()
+                async for chunk in response.aiter_bytes():
+                    if len(data)+len(chunk) > 65536:
+                        raise ValueError
+                    data.extend(chunk)
+                names = {row["name"] for row in json.loads(data)["models"]}
+                return self.model in names or (":" not in self.model and self.model+":latest" in names)
+
     request_timeout = 30
 
     def request(self, prompt):
