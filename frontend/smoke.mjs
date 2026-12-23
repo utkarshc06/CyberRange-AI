@@ -19,6 +19,12 @@ try {
   page.setDefaultTimeout(6000);
   const capture = async (name) => {
     if (process.env.SOC_SCREENSHOT === "1" && process.argv[3] === "demo") {
+      const health = await page.request.get(base + "/health");
+      assert.equal((await health.json()).mode, "demo");
+      if (name.endsWith("-desktop")) {
+        await page.getByText(/DEMO MODE/).waitFor();
+      }
+      await page.mouse.move(0, 0);
       await page.screenshot({
         path: "frontend/screenshots/" + name + ".png",
         fullPage: true,
@@ -109,6 +115,7 @@ try {
   await page.getByLabel("Analyst note").fill("Review synthetic sample");
   await click("Save review");
   await page.getByText("Review saved locally.").waitFor();
+  await capture("risk-desktop");
   await click("Analyze incident");
   await page.getByText("Deterministic", { exact: true }).waitFor();
   await capture("investigation-desktop");

@@ -184,7 +184,7 @@ export function Operations({ health, provider }) {
                     : stale(d.last_success)
                       ? "Stale result"
                       : "Verified at last collection",
-            "Sysmon discovery rows": demo
+            "Sysmon process rows": demo
               ? "Simulated"
               : d.native_rows == null
                 ? "Unknown"
@@ -281,7 +281,7 @@ export function Operations({ health, provider }) {
                 </p>
                 <p>{num(d.candidates_by_index?.[key])} candidates</p>
                 {key === "main" && (
-                  <p>{num(d.unique_native)} unique native discovery events</p>
+                  <p>{num(d.unique_native)} unique native process events</p>
                 )}
                 <p>Median delay (s) · {num(delay?.median_seconds)}</p>
                 {delay && !demo && d.candidates_by_index?.[key] > 0 && (
