@@ -47,3 +47,26 @@ class Dashboard(unittest.IsolatedAsyncioTestCase):
         r = await self.client.post("/copilot", json={"question":"hello", "token":"secret"})
         self.assertEqual(r.status_code,422)
         self.assertNotIn("secret",r.text)
+
+    async def test_review_history(self):
+        self.source.fired.return_value = [("a","custom",int(time.time()))]
+        Store(self.path).ingest(self.source)
+        headers={"Origin":"http://localhost","X-SOC-Review":"1"}
+        url="/incidents/1/review"
+        body=dict(revision=0,status="Investigating",note="analyst-only")
+        self.assertEqual((await self.client.post(url,json=body)).status_code,403)
+        for invalid in (dict(status="other"),dict(note="x"*1001),dict(revision=True)):
+            response=await self.client.post(url,json={**body,**invalid},headers=headers)
+            self.assertEqual(response.status_code,422)
+        r=await self.client.post(url,json=body,headers=headers)
+        self.assertEqual(r.status_code,200)
+        self.assertEqual((await self.client.post(url,json=body,headers=headers)).status_code,409)
+        body.update(revision=r.json()["revision"],status="False Positive",note="")
+        self.assertEqual((await self.client.post(url,json=body,headers=headers)).status_code,200)
+        Store(self.path)
+        d=(await self.client.get("/incidents/1/detail")).json()
+        self.assertEqual(d["reviews"]["entries"][1]["note"],"analyst-only")
+        self.assertEqual(d["incident"]["status"],"False Positive")
+        self.assertEqual(d["observed"],[])
+        self.assertNotIn("analyst-only",(await self.client.get("/incidents/1/report")).text)
+        self.assertNotIn("analyst-only",(await self.client.post("/incidents/1/analysis")).text)

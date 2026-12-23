@@ -609,3 +609,11 @@ details {
     padding: 10px;
   }
 }
+
+.case-status {color:#b9d5ef;background:#20334a;padding:4px 9px;border-radius:6px;font-size:12px}
+textarea {resize:vertical;display:block}
+meter {accent-color:var(--mint);width: min(17vw,150px);flex-shrink:0}
+.inference {color:#ecc68b;border-left:2px solid #997640;padding-left:10px;margin-top:6px}
+.observed {align-items:flex-start}
+.observed svg {color:var(--mint)}
+:focus-visible {outline:2px solid var(--mint);outline-offset:3px}

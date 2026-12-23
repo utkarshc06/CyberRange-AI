@@ -92,3 +92,5 @@ All six rules below have offline regression coverage. None has a confirmed posit
 | 6 | SOC-007 | Confirm the extracted signature ID 1000001 in existing evidence. Keep this validation-only. |
 
 Obtain separate explicit approval for any production SPL change or fresh controlled activity. Keep thresholds, collection bounds and sensor configuration unchanged. Use the project virtual environment for offline regression tests and Chrome smoke tests. Run the frontend build after UI changes.
+
+Phase 8.4 adds POST /incidents/{id}/review for local status and notes. It shares the JSON size limit, requires an exact local Origin and X-SOC-Review header, and checks the current revision under a SQLite write transaction. Notes are sensitive local annotations, excluded from provider packets and report text. The collection interface remains read-only.

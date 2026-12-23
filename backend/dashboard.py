@@ -26,7 +26,7 @@ def snapshot(path, hours):
             events = observations(db, iid, 1001, descending=True)
             risk = assess(events[:1000][::-1]) if events else {}
             items.append(dict(id=iid, rule=name if name in (*ALERTS.values(), *RULES.values())
-                              else "Other fired alert", triggered=ts, status=status,
+                              else "Other fired alert", triggered=ts, status="New" if status == "open" else status,
                               origin="direct" if events else "fired", score=risk.get("score"),
                               level=risk.get("level"), count=min(1000,len(events)),
                               techniques=[t["id"] for t in risk.get("techniques", [])],

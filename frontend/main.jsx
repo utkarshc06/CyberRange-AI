@@ -72,14 +72,14 @@ const api = async (path, body) => {
     ...(body
       ? {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: path === "/copilot" ? JSON.stringify(body) : undefined,
+          headers: { "Content-Type": "application/json", ...(path.endsWith("/review") ? {"X-SOC-Review":"1"} : {}) },
+          body: path === "/copilot" || path.endsWith("/review") ? JSON.stringify(body) : undefined,
         }
       : {}),
   });
   if (!r.ok)
     throw Error(
-      r.status === 429
+      r.status === 409 ? "Another review was saved. Copy your note and refresh before retrying." : r.status === 429
         ? "Request limit reached. Retry in a minute."
         : "Request failed (" + r.status + "). Try again.",
     );
@@ -193,13 +193,18 @@ function Severity({ items }) {
     </section>
   );
 }
+const statuses = ["New","Investigating","Resolved","False Positive"];
 function Queue({ items, open, more }) {
+  const [status, setStatus] = useState("");
+  const [min, setMin] = useState("");
   const [q, query] = useState(""),
     [level, filter] = useState("");
   const rows = more
     ? items.slice(0, 5)
     : items.filter(
         (x) =>
+          (!status || x.status === status) &&
+          (min === "" || (x.score != null && x.score >= Number(min))) &&
           (!level || (x.level || "Unscored") === level) &&
           ("#" + x.id + " " + x.rule).toLowerCase().includes(q.toLowerCase()),
       );
@@ -216,13 +221,13 @@ function Queue({ items, open, more }) {
             <label className="control">
               <Search />
               <input
-                placeholder="Search rule or ID"
+                aria-label="Search rule or ID" placeholder="Search rule or ID"
                 value={q}
                 onChange={(e) => query(e.target.value)}
               />
             </label>
             <select
-              aria-label="Risk"
+              aria-label="Severity"
               value={level}
               onChange={(e) => filter(e.target.value)}
             >
@@ -231,6 +236,12 @@ function Queue({ items, open, more }) {
                 <option key={l}>{l}</option>
               ))}
             </select>
+            <select aria-label="Incident status filter" value={status} onChange={e=>setStatus(e.target.value)}>
+              <option value="">All statuses</option>
+              {statuses.map(s=><option key={s}>{s}</option>)}
+            </select>
+            <input className="control" aria-label="Minimum risk score" placeholder="Min score" type="number" min="0" max="100" value={min} onChange={e=>setMin(e.target.value)} />
+            <button className="link" onClick={()=>{query("");filter("");setMin("");setStatus("")}}>Reset</button>
           </div>
         )}
       </div>
@@ -242,6 +253,7 @@ function Queue({ items, open, more }) {
                 "Incident",
                 "Detection",
                 "Risk",
+                "Status",
                 "Origin",
                 "Last activity (UTC)",
                 "",
@@ -265,6 +277,7 @@ function Queue({ items, open, more }) {
                 <td className={x.level}>
                   {x.level || "Unscored"} {x.score}
                 </td>
+                <td><span className="case-status">{x.status}</span></td>
                 <td>{x.origin}</td>
                 <td>{stamp(x.triggered).slice(0, 19)}</td>
                 <td>
@@ -387,7 +400,33 @@ function Refs({ events }) {
     </details>
   ) : null;
 }
-function Detail({ id, back, chat }) {
+function Review({d,onSave}) {
+  const [note,write]=useState(""), [status,pick]=useState(d.incident.status);
+  const [saving,wait]=useState(false), [message,say]=useState("");
+  async function save(e){
+    e.preventDefault(); wait(true); say("");
+    try {
+      const reviews=await api("/incidents/"+d.incident.id+"/review",{status,note,revision:d.reviews.revision});
+      onSave({...d,incident:{...d.incident,status},reviews});
+      write("");say("Review saved locally.");
+    } catch(error){say(error.message)} finally{wait(false)}
+  }
+  return <section className="panel">
+    <div className="spread"><h2>Analyst review</h2><span className="case-status">{d.incident.status}</span></div>
+    <p className="my-3">Notes stay in local SQLite, separate from evidence, reports and AI. Omit credentials and raw logs.</p>
+    <form onSubmit={save}>
+      <textarea className="control w-full" rows="3" maxLength={1000} aria-label="Analyst note" disabled={saving} value={note} onChange={e=>write(e.target.value)} placeholder="Record findings or next steps"/>
+      <div className="flex flex-wrap gap-3 items-center mt-3">
+        <select aria-label="Incident status" value={status} disabled={saving} onChange={e=>pick(e.target.value)}>{statuses.map(s=><option key={s}>{s}</option>)}</select>
+        <button className="primary" disabled={saving || (!note.trim() && status===d.incident.status)}>Save review</button>
+        <span role="status">{message}</span>
+      </div>
+    </form>
+    {d.reviews.entries.map(r=><div className="row" key={r.revision}><div><b>{r.status}</b> <span className="tiny">{stamp(r.recorded)}</span><p className="whitespace-pre-wrap">{r.note}</p></div></div>)}
+    {d.reviews.truncated && <p>Showing latest 50 reviews.</p>}
+  </section>
+}
+function Detail({ id, back, chat, saved }) {
   const [d, set] = useState(),
     [result, show] = useState(),
     [err, error] = useState(""),
@@ -402,7 +441,7 @@ function Detail({ id, back, chat }) {
   }, [id]);
   useEffect(() => {
     let active = true;
-    api(url + "/timeline?limit=20&offset=" + page * 20)
+    api(url + "/timeline?limit=21&offset=" + page * 20)
       .then((x) => active && list(x))
       .catch((e) => error(e.message));
     return () => {
@@ -426,6 +465,7 @@ function Detail({ id, back, chat }) {
         <ChevronLeft /> Back to queue
       </button>
       {err && <p role="alert">{err}</p>}
+      {!d && !err && <p role="status">Loading investigation…</p>}
       {d && (
         <>
           <section className="panel">
@@ -451,13 +491,14 @@ function Detail({ id, back, chat }) {
             </div>
             {result && <Result data={result} />}
           </section>
+          <Review d={d} onSave={value=>{set(value);saved()}}/>
           <section className="panel">
             <h2>
               Risk · {d.risk.level || "Unscored"} {d.risk.score}
             </h2>
             {Object.entries(d.risk.factors).map(([k, v]) => (
               <div className="row" key={k}>
-                <b>+{v.points}</b>
+                <b>+{v.points}</b><meter aria-label={k} min="0" max="35" value={v.points}/>
                 {k} · {v.reason}
               </div>
             ))}
@@ -470,15 +511,16 @@ function Detail({ id, back, chat }) {
           </section>
           <section className="panel">
             <h2>Evidence timeline</h2>
+            <p>Oldest first · {d.event_counts.indexed} indexed observations in snapshot · {d.inferred_links.length} inferred links</p>
             {d.event_counts?.native_rows > 0 && (
               <p className="mt-3">
-                {d.event_counts.indexed} indexed ? {d.event_counts.unique_native} unique native Sysmon ?{" "}
+                {d.event_counts.indexed} indexed · {d.event_counts.unique_native} unique native Sysmon ·{" "}
                 {d.event_counts.native_duplicates} duplicate Sysmon
               </p>
             )}
             {d.indexed_copies && <p className="mt-3">{d.indexed_copies}</p>}
-            {events.map((e) => (
-              <div className="row" key={e.key || "trigger"}>
+            {events.slice(0,20).map((e) => (
+              <div className="row observed" key={e.key || "trigger"}>
                 <Clock />
                 <div>
                   <b>
@@ -499,7 +541,7 @@ function Detail({ id, back, chat }) {
                     <p className="good">Authorized lab validation</p>
                   )}
                   {e.inferred_link && (
-                    <p>
+                    <p className="inference">
                       Inferred relationship · shared{" "}
                       {e.inferred_link.shared.join(", ")} ·{" "}
                       {e.inferred_link.seconds}s
@@ -519,7 +561,7 @@ function Detail({ id, back, chat }) {
               Page {page + 1}
               <button
                 className="control"
-                disabled={events.length < 20}
+                disabled={events.length <= 20}
                 onClick={() => turn(page + 1)}
               >
                 Next
@@ -829,7 +871,7 @@ function App() {
               {error} {info ? "Showing previous snapshot." : ""}
             </p>
           )}
-          {!info && !error && <p>Loading local evidence…</p>}
+          {!info && !error && <p role="status">Loading local evidence…</p>}
           {info && (
             <>
               {demo && (
@@ -882,6 +924,7 @@ function App() {
                   <Detail
                     key={id + "-" + manual}
                     id={id}
+                    saved={()=>refresh(v=>v+1)}
                     back={() => go(1)}
                     chat={() => go(3, id)}
                   />
@@ -904,7 +947,7 @@ function App() {
               {page === 5 && <Coverage data={data} />}
               {page === 6 && <Settings provider={provider} />}
               <footer className="spread flex-wrap gap-2">
-                <span>Local SQLite · Read only</span>
+                <span>Read-only collection · Local analyst reviews</span>
                 <span>Snapshot {stamp(data.end)}</span>
               </footer>
             </>

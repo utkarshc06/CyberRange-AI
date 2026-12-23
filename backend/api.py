@@ -7,6 +7,7 @@ import sqlite3
 
 from fastapi import FastAPI, HTTPException, Query
 from .local_requests import LocalRequests
+from .reviews import history, install_reviews, migrate_reviews
 
 from .collection import collect, telemetry
 from .evidence import migrate, investigation, observations
@@ -31,6 +32,7 @@ class Store:
             db.execute("CREATE INDEX IF NOT EXISTS recent ON incidents(triggered DESC, id DESC)")
 
             migrate(db)
+            migrate_reviews(db)
 
     def ingest(self, source):
         alerts = list(source.fired())
@@ -93,6 +95,8 @@ def create_app(source, path=DB, interval=60, *, direct=False, window=300, demo_s
     def public_record(row):
         if row["rule"] not in (*RULES.values(), *ALERTS.values()):
             row["rule"] = "Other fired alert"
+        if row.get("status") == "open":
+            row["status"] = "New"
         return row
 
     @app.get("/incidents")
@@ -126,7 +130,12 @@ def create_app(source, path=DB, interval=60, *, direct=False, window=300, demo_s
 
     @app.get("/incidents/{incident_id}/detail")
     def detail(incident_id: int):
-        return investigation(path, incident(incident_id))
+        data = investigation(path, incident(incident_id))
+        with closing(sqlite3.connect(path)) as db:
+            data["reviews"] = history(db, incident_id)
+            if data["reviews"]["entries"]:
+                data["incident"]["status"] = data["reviews"]["entries"][0]["status"]
+        return data
 
     @app.get("/incidents/{incident_id}/risk")
     def risk(incident_id: int):
@@ -155,6 +164,7 @@ def create_app(source, path=DB, interval=60, *, direct=False, window=300, demo_s
             "X-Content-Type-Options": "nosniff",
         })
 
+    install_reviews(app, path)
     from .copilot import install
     install(app, path, detail, demo=demo)
     from .dashboard import install_dashboard

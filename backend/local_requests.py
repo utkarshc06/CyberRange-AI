@@ -50,7 +50,9 @@ class LocalRequests:
         if len(self.requests) >= 600:
             return await reject(429)
         self.requests.append(now)
-        limit = 8192 if scope["path"] == "/copilot" and scope["method"] == "POST" else 0
+        accepts_json = scope["path"] == "/copilot" or re.fullmatch(
+            r"/incidents/[0-9]{1,19}/review", scope["path"])
+        limit = 8192 if accepts_json and scope["method"] == "POST" else 0
         length = h.get("content-length", "0")
         if len(h.getlist("content-length")) > 1 or not re.fullmatch("[0-9]{1,12}", length):
             return await reject(400)

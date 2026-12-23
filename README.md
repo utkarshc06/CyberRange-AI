@@ -324,7 +324,7 @@ Local qwen3:4b validation used a genuine SOC-006 snapshot. The initial request f
 
 ### Phase 8.3 | Local security
 
-Run the supplied loopback launcher only. The API rejects cross-origin browser requests, nonlocal peers and unexpected hosts. Interactive API documentation is disabled. The process accepts 600 requests per minute, with a separate 30-per-minute investigation limit. Only POST /copilot takes a body (JSON, 8 KiB maximum). The launcher limits concurrent connections and disables access logs. Other processes on the same machine remain in the trust boundary.
+Run the supplied loopback launcher only. The API rejects cross-origin browser requests, nonlocal peers and unexpected hosts. Interactive API documentation is disabled. The process accepts 600 requests per minute, with a separate 30-per-minute investigation limit. Only Copilot and local review POST requests take a body (JSON, 8 KiB maximum). The launcher limits concurrent connections and disables access logs. Other processes on the same machine remain in the trust boundary.
 
 The model adapter reconstructs the outbound packet from approved guide entries and bounded integers. Strict local validation rejects duplicate JSON keys, fabricated citations, new recommendations and invalid finding selections. Providers cannot change risk, ATT&CK, references or response text.
 
@@ -339,3 +339,7 @@ Save reports and backup copies outside the checkout. Git excludes generated inci
 In Infrastructure, expand Timing sample for each index with candidates. A negative difference smaller than one second can reflect timestamp precision. Larger negative offsets need clock and extraction checks. Counts are diagnostic observations only and never change detection thresholds or scoring.
 
 Read the [security policy](SECURITY.md), [threat model](docs/threat-model.md) and [Phase 8.3 review](docs/security-hardening.md) for deployment precautions, timing checks and the detection backlog.
+
+### Phase 8.4 | Analyst workspace
+
+The first launch adds analyst_reviews and its index. Back up SQLite before upgrading. Existing open cases display as New. Status and timestamped analyst notes are local. Notes are excluded from reports, model requests and evidence. Reports include case status. The latest 50 reviews appear in the workspace. Review writes require a matching browser origin, a dashboard header, a current revision and a bounded JSON body. This is still a single-operator application. Save drafts before navigating or refreshing.
