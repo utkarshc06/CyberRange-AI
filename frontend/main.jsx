@@ -13,7 +13,6 @@ import {
   Activity,
   TriangleAlert,
   Search,
-  Radio,
   Network,
   Radar,
   Download,
@@ -25,7 +24,14 @@ import {
   X,
 } from "lucide-react";
 import "./style.css";
-import { Pulse, Operations, Coverage, Settings, ProviderState, firedRecent } from "./operations.jsx";
+import {
+  Pulse,
+  Operations,
+  Coverage,
+  Settings,
+  ProviderState,
+  firedRecent,
+} from "./operations.jsx";
 
 const pages = [
   "Overview",
@@ -41,26 +47,35 @@ const tones = ["#59d6c1", "#ff886f", "#8aaeff", "#bea2ff"];
 const stamp = (t) =>
   new Date(t * 1000).toISOString().slice(0, 19).replace("T", " ") + " UTC";
 const api = async (path, body) => {
-  const started=performance.now();
+  const started = performance.now();
   const r = await fetch(path, {
     cache: "no-store",
     signal: AbortSignal.timeout(body ? 36000 : 17000),
     ...(body
       ? {
           method: "POST",
-          headers: { "Content-Type": "application/json", ...(path.endsWith("/review") ? {"X-SOC-Review":"1"} : {}) },
-          body: path === "/copilot" || path.endsWith("/review") ? JSON.stringify(body) : undefined,
+          headers: {
+            "Content-Type": "application/json",
+            ...(path.endsWith("/review") ? { "X-SOC-Review": "1" } : {}),
+          },
+          body:
+            path === "/copilot" || path.endsWith("/review")
+              ? JSON.stringify(body)
+              : undefined,
         }
       : {}),
   });
   if (!r.ok)
     throw Error(
-      r.status === 409 ? "Another review was saved. Copy your note and refresh before retrying." : r.status === 429
-        ? "Request limit reached. Retry in a minute."
-        : "Request failed (" + r.status + "). Try again.",
+      r.status === 409
+        ? "Another review was saved. Copy your note and refresh before retrying."
+        : r.status === 429
+          ? "Request limit reached. Retry in a minute."
+          : "Request failed (" + r.status + "). Try again.",
     );
-  const result=await r.json();
-  if(body && result.mode) result.response_ms=Math.round(performance.now()-started);
+  const result = await r.json();
+  if (body && result.mode)
+    result.response_ms = Math.round(performance.now() - started);
   return result;
 };
 function Glyph({ icon: Icon, tone = 0 }) {
@@ -86,6 +101,7 @@ function Trend({ data }) {
   );
   const max = Math.max(4, Math.ceil(Math.max(...bins) / 4) * 4);
   const [hover, set] = useState(null);
+  const focused = hover ?? bins.lastIndexOf(Math.max(...bins));
   const label = (i) =>
     stamp(start + ((end - start) * i) / n).slice(
       hours === 24 ? 11 : 5,
@@ -99,9 +115,14 @@ function Trend({ data }) {
       </div>
       <div className="mt-4 flex gap-2 items-center text-xs">
         <i className="dot" />
-        Incidents{" "}
+        Latest activity per incident{" "}
         <b className="ml-auto">
-          {hover === null ? "" : label(hover) + " · " + bins[hover]}
+          {items.length
+            ? (hover === null ? "Peak " : "") +
+              label(focused) +
+              " · " +
+              bins[focused]
+            : ""}
         </b>
       </div>
       <div className="plot" onMouseLeave={() => set(null)}>
@@ -112,8 +133,27 @@ function Trend({ data }) {
         ))}
         <div className="absolute inset-0 flex">
           {bins.map((v, i) => (
-            <div key={i} className="column" onMouseEnter={() => set(i)}>
-              <div style={{ height: (v / max) * 100 + "%" }} />
+            <div
+              key={i}
+              className={"column " + (i === focused ? "selected" : "")}
+              onMouseEnter={() => set(i)}
+              onFocus={() => set(i)}
+              onBlur={() => set(null)}
+              tabIndex={i === focused ? 0 : -1}
+              role="img"
+              aria-label={label(i) + " UTC, " + v + " incidents"}
+              onKeyDown={(e) => {
+                if (["ArrowRight", "ArrowLeft"].includes(e.key)) {
+                  e.preventDefault();
+                  e.currentTarget.parentElement.children[
+                    (i + (e.key === "ArrowRight" ? 1 : n - 1)) % n
+                  ].focus();
+                }
+              }}
+            >
+              <div style={{ height: (v / max) * 100 + "%" }}>
+                {v > 0 && <span>{v}</span>}
+              </div>
             </div>
           ))}
         </div>
@@ -122,7 +162,7 @@ function Trend({ data }) {
         )}
         <div className="scale">
           {Array.from({ length: 6 }, (_, i) => (
-            <span key={i}>{label(Math.round((n * i) / 5))}</span>
+            <span key={i}>{label((n * i) / 5)}</span>
           ))}
         </div>
       </div>
@@ -143,7 +183,7 @@ function Severity({ items }) {
   });
   return (
     <section className="panel">
-      <h2>Risk distribution</h2>
+      <h2>Severity distribution</h2>
       <div className="riskbody">
         <div
           className="risk-ring"
@@ -164,6 +204,11 @@ function Severity({ items }) {
               <i className="dot" style={{ background: colors[i] }} />
               {l}
               <b>{counts[i]}</b>
+              <span className="share">
+                {items.length
+                  ? Math.round((counts[i] * 100) / items.length) + "%"
+                  : "—"}
+              </span>
             </div>
           ))}
         </div>
@@ -171,7 +216,7 @@ function Severity({ items }) {
     </section>
   );
 }
-const statuses = ["New","Investigating","Resolved","False Positive"];
+const statuses = ["New", "Investigating", "Resolved", "False Positive"];
 function Queue({ items, open, more }) {
   const [status, setStatus] = useState("");
   const [min, setMin] = useState("");
@@ -195,11 +240,12 @@ function Queue({ items, open, more }) {
             View all <ArrowRight />
           </button>
         ) : (
-          <div className="flex flex-wrap gap-2">
+          <div className="filters flex flex-wrap gap-2">
             <label className="control">
               <Search />
               <input
-                aria-label="Search rule or ID" placeholder="Search rule or ID"
+                aria-label="Search rule or ID"
+                placeholder="Search rule or ID"
                 value={q}
                 onChange={(e) => query(e.target.value)}
               />
@@ -214,12 +260,37 @@ function Queue({ items, open, more }) {
                 <option key={l}>{l}</option>
               ))}
             </select>
-            <select aria-label="Incident status filter" value={status} onChange={e=>setStatus(e.target.value)}>
+            <select
+              aria-label="Incident status filter"
+              value={status}
+              onChange={(e) => setStatus(e.target.value)}
+            >
               <option value="">All statuses</option>
-              {statuses.map(s=><option key={s}>{s}</option>)}
+              {statuses.map((s) => (
+                <option key={s}>{s}</option>
+              ))}
             </select>
-            <input className="control" aria-label="Minimum risk score" placeholder="Min score" type="number" min="0" max="100" value={min} onChange={e=>setMin(e.target.value)} />
-            <button className="link" onClick={()=>{query("");filter("");setMin("");setStatus("")}}>Reset</button>
+            <input
+              className="control"
+              aria-label="Minimum risk score"
+              placeholder="Min score"
+              type="number"
+              min="0"
+              max="100"
+              value={min}
+              onChange={(e) => setMin(e.target.value)}
+            />
+            <button
+              className="link"
+              onClick={() => {
+                query("");
+                filter("");
+                setMin("");
+                setStatus("");
+              }}
+            >
+              Reset
+            </button>
           </div>
         )}
       </div>
@@ -253,9 +324,12 @@ function Queue({ items, open, more }) {
                   )}
                 </td>
                 <td className={x.level}>
+                  <i className="dot level-dot" />
                   {x.level || "Unscored"} {x.score}
                 </td>
-                <td><span className="case-status">{x.status}</span></td>
+                <td>
+                  <span className="case-status">{x.status}</span>
+                </td>
                 <td>{x.origin}</td>
                 <td>{stamp(x.triggered).slice(0, 19)}</td>
                 <td>
@@ -284,46 +358,93 @@ function Queue({ items, open, more }) {
     </section>
   );
 }
-function Rules({ rules,items }) {
-  const [scope,choose]=useState("");
-  const [source,filter]=useState("");
-  const visible=rules.filter(r=>(!scope||r.live===scope)&&(!source||r.source===source));
-  return <>
-    <section className="panel">
-      <div className="spread flex-wrap gap-3">
-        <h2>Reviewed detection catalog</h2>
-        <div className="flex gap-2 flex-wrap">
-          <select aria-label="Validation status" value={scope} onChange={e=>choose(e.target.value)}>
-            <option value="">All validation states</option>
-            {["Live verified","Partial","Unverified"].map(s=><option key={s}>{s}</option>)}
-          </select>
-          <select aria-label="Required source" value={source} onChange={e=>filter(e.target.value)}>
-            <option value="">All sources</option>
-            {[...new Set(rules.map(r=>r.source))].map(s=><option key={s}>{s}</option>)}
-          </select>
+function Rules({ rules, items }) {
+  const [scope, choose] = useState("");
+  const [source, filter] = useState("");
+  const visible = rules.filter(
+    (r) => (!scope || r.live === scope) && (!source || r.source === source),
+  );
+  return (
+    <>
+      <section className="panel">
+        <div className="spread flex-wrap gap-3">
+          <h2>Reviewed detection catalog</h2>
+          <div className="flex gap-2 flex-wrap">
+            <select
+              aria-label="Validation status"
+              value={scope}
+              onChange={(e) => choose(e.target.value)}
+            >
+              <option value="">All validation states</option>
+              {["Live verified", "Partial", "Unverified"].map((s) => (
+                <option key={s}>{s}</option>
+              ))}
+            </select>
+            <select
+              aria-label="Required source"
+              value={source}
+              onChange={(e) => filter(e.target.value)}
+            >
+              <option value="">All sources</option>
+              {[...new Set(rules.map((r) => r.source))].map((s) => (
+                <option key={s}>{s}</option>
+              ))}
+            </select>
+          </div>
         </div>
+        <p className="mt-3">
+          Showing {visible.length} of {rules.length} rules · Partial means
+          related telemetry only. Severity is the base signal weight, before
+          incident scoring. ATT&amp;CK lists possible mappings.
+        </p>
+      </section>
+      <div className="catalog">
+        {visible.map((r) => (
+          <section className="panel" key={r.report}>
+            <div className="spread gap-2 flex-wrap">
+              <span className="tag">{r.source}</span>
+              <b
+                className={
+                  r.live === "Live verified"
+                    ? "good"
+                    : r.live === "Partial"
+                      ? "Medium"
+                      : "tiny"
+                }
+              >
+                {r.live}
+              </b>
+            </div>
+            <h2 className="my-3">{r.report}</h2>
+            <p>{r.description}</p>
+            <dl>
+              <dt>Threshold</dt>
+              <dd>{r.threshold}</dd>
+              <dt>Severity</dt>
+              <dd>
+                {r.severity} base points{" "}
+                {r.severity === 0 && "· Validation only"}
+              </dd>
+              <dt>ATT&amp;CK</dt>
+              <dd>{r.techniques.join(" · ") || "No mapping"}</dd>
+              <dt>Review</dt>
+              <dd>
+                {r.offline} · Direct incidents in snapshot{" "}
+                {items.filter((x) => x.detections.includes(r.report)).length}
+              </dd>
+            </dl>
+            <p>{r.limitation}</p>
+          </section>
+        ))}
       </div>
-      <p className="mt-3">Showing {visible.length} of {rules.length} rules · Partial means related telemetry only. Severity is the base signal weight, before incident scoring. ATT&amp;CK lists possible mappings.</p>
-    </section>
-    <div className="catalog">
-      {visible.map(r=><section className="panel" key={r.report}>
-        <div className="spread gap-2 flex-wrap">
-          <span className="tag">{r.source}</span>
-          <b className={r.live==="Live verified"?"good":r.live==="Partial"?"Medium":"tiny"}>{r.live}</b>
-        </div>
-        <h2 className="my-3">{r.report}</h2>
-        <p>{r.description}</p>
-        <dl>
-          <dt>Threshold</dt><dd>{r.threshold}</dd>
-          <dt>Severity</dt><dd>{r.severity} base points {r.severity===0 && "· Validation only"}</dd>
-          <dt>ATT&amp;CK</dt><dd>{r.techniques.join(" · ")||"No mapping"}</dd>
-          <dt>Review</dt><dd>{r.offline} · {items.filter(x=>x.detections.includes(r.report)).length} direct incidents in snapshot</dd>
-        </dl>
-        <p>{r.limitation}</p>
-      </section>)}
-    </div>
-    {!visible.length && <p role="status">No rules match these filters. Choose another source or validation state.</p>}
-  </>
+      {!visible.length && (
+        <p role="status">
+          No rules match these filters. Choose another source or validation
+          state.
+        </p>
+      )}
+    </>
+  );
 }
 function Result({ data }) {
   return (
@@ -336,10 +457,17 @@ function Result({ data }) {
             : "Deterministic"}
       </span>
       <div className="flex gap-3 flex-wrap tiny">
-        {data.reason==="cached" && <b className="good">Cached selection</b>}
-        {data.mode==="deterministic" && data.reason?.startsWith("provider") && <b className="Medium">Deterministic fallback</b>}
-        {data.response_ms!=null && <span>Response {data.response_ms} ms</span>}
-        {data.inference_ms!=null && <span>Model request {data.inference_ms} ms</span>}
+        {data.reason === "cached" && <b className="good">Cached selection</b>}
+        {data.mode === "deterministic" &&
+          data.reason?.startsWith("provider") && (
+            <b className="Medium">Deterministic fallback</b>
+          )}
+        {data.response_ms != null && (
+          <span>Response {data.response_ms} ms</span>
+        )}
+        {data.inference_ms != null && (
+          <span>Model request {data.inference_ms} ms</span>
+        )}
       </div>
       <h3>{data.answer || data.summary}</h3>
       <p>
@@ -404,36 +532,94 @@ function Refs({ events }) {
     </details>
   ) : null;
 }
-function Review({d,onSave}) {
-  const [note,write]=useState(""), [status,pick]=useState(d.incident.status);
-  const [saving,wait]=useState(false), [message,say]=useState("");
-  async function save(e){
-    e.preventDefault(); wait(true); say("");
+function Review({ d, onSave }) {
+  const [note, write] = useState(""),
+    [status, pick] = useState(d.incident.status);
+  const [saving, wait] = useState(false),
+    [message, say] = useState("");
+  async function save(e) {
+    e.preventDefault();
+    wait(true);
+    say("");
     try {
-      const reviews=await api("/incidents/"+d.incident.id+"/review",{status,note,revision:d.reviews.revision});
-      onSave({...d,incident:{...d.incident,status},reviews});
-      write("");say("Review saved locally.");
-    } catch(error){say(error.message)} finally{wait(false)}
+      const reviews = await api("/incidents/" + d.incident.id + "/review", {
+        status,
+        note,
+        revision: d.reviews.revision,
+      });
+      onSave({ ...d, incident: { ...d.incident, status }, reviews });
+      write("");
+      say("Review saved locally.");
+    } catch (error) {
+      say(error.message);
+    } finally {
+      wait(false);
+    }
   }
-  return <section className="panel">
-    <div className="spread"><h2>Analyst review</h2><span className="case-status">{d.incident.status}</span></div>
-    <p className="my-3">Notes stay in local SQLite, separate from evidence, reports and AI. Omit credentials and raw logs.</p>
-    <form onSubmit={save}>
-      <textarea className="control w-full" rows="3" maxLength={1000} aria-label="Analyst note" disabled={saving} value={note} onChange={e=>write(e.target.value)} placeholder="Record findings or next steps"/>
-      <div className="flex flex-wrap gap-3 items-center mt-3">
-        <select aria-label="Incident status" value={status} disabled={saving} onChange={e=>pick(e.target.value)}>{statuses.map(s=><option key={s}>{s}</option>)}</select>
-        <button className="primary" disabled={saving || (!note.trim() && status===d.incident.status)}>Save review</button>
-        <span role="status">{message}</span>
+  return (
+    <section className="panel">
+      <div className="spread">
+        <h2>Analyst review</h2>
+        <span className="case-status">{d.incident.status}</span>
       </div>
-    </form>
-    {d.reviews.entries.map(r=><div className="row" key={r.revision}><div><b>{r.status}</b> <span className="tiny">{stamp(r.recorded)}</span><p className="whitespace-pre-wrap">{r.note}</p></div></div>)}
-    {d.reviews.truncated && <p>Showing latest 50 reviews.</p>}
-  </section>
+      <p className="my-3">
+        Notes stay in local SQLite, separate from evidence, reports and AI. Omit
+        credentials and raw logs.
+      </p>
+      <form onSubmit={save}>
+        <textarea
+          className="control w-full"
+          rows="3"
+          maxLength={1000}
+          aria-label="Analyst note"
+          disabled={saving}
+          value={note}
+          onChange={(e) => write(e.target.value)}
+          placeholder="Record findings or next steps"
+        />
+        <div className="flex flex-wrap gap-3 items-center mt-3">
+          <select
+            aria-label="Incident status"
+            value={status}
+            disabled={saving}
+            onChange={(e) => pick(e.target.value)}
+          >
+            {statuses.map((s) => (
+              <option key={s}>{s}</option>
+            ))}
+          </select>
+          <button
+            className="primary"
+            disabled={saving || (!note.trim() && status === d.incident.status)}
+          >
+            Save review
+          </button>
+          <span role="status">{message}</span>
+        </div>
+      </form>
+      {d.reviews.entries.map((r) => (
+        <div className="row" key={r.revision}>
+          <div>
+            <b>{r.status}</b> <span className="tiny">{stamp(r.recorded)}</span>
+            <p className="whitespace-pre-wrap">{r.note}</p>
+          </div>
+        </div>
+      ))}
+      {d.reviews.truncated && <p>Showing latest 50 reviews.</p>}
+    </section>
+  );
 }
-function Progress({provider}) {
-  const [seconds,increment]=useState(0);
-  useEffect(()=>{const timer=setInterval(()=>increment(s=>s+1),1000);return ()=>clearInterval(timer)},[]);
-  return <p role="status" className="mt-3">Reviewing evidence · {provider || "Local checks"} · {seconds}s elapsed</p>
+function Progress({ provider }) {
+  const [seconds, increment] = useState(0);
+  useEffect(() => {
+    const timer = setInterval(() => increment((s) => s + 1), 1000);
+    return () => clearInterval(timer);
+  }, []);
+  return (
+    <p role="status" className="mt-3">
+      Reviewing evidence · {provider || "Local checks"} · {seconds}s elapsed
+    </p>
+  );
 }
 function Detail({ id, back, chat, saved, provider, sync }) {
   const [d, set] = useState(),
@@ -450,6 +636,7 @@ function Detail({ id, back, chat, saved, provider, sync }) {
   }, [id]);
   useEffect(() => {
     let active = true;
+    list([]);
     api(url + "/timeline?limit=21&offset=" + page * 20)
       .then((x) => active && list(x))
       .catch((e) => error(e.message));
@@ -474,7 +661,7 @@ function Detail({ id, back, chat, saved, provider, sync }) {
       <button className="link" onClick={back}>
         <ChevronLeft /> Back to queue
       </button>
-      {err && <p role="alert">{err}</p>}
+      {err && <p role="alert">{err} Use Refresh to retry.</p>}
       {!d && !err && <p role="status">Loading investigation…</p>}
       {d && (
         <>
@@ -499,17 +686,26 @@ function Detail({ id, back, chat, saved, provider, sync }) {
                 Report
               </a>
             </div>
-            {busy && <Progress provider={provider.model || provider.provider}/>}
+            {busy && (
+              <Progress provider={provider.model || provider.provider} />
+            )}
             {!busy && result && <Result data={result} />}
           </section>
-          <Review d={d} onSave={value=>{set(value);saved()}}/>
+          <Review
+            d={d}
+            onSave={(value) => {
+              set(value);
+              saved();
+            }}
+          />
           <section className="panel">
             <h2>
               Risk · {d.risk.level || "Unscored"} {d.risk.score}
             </h2>
             {Object.entries(d.risk.factors).map(([k, v]) => (
               <div className="row" key={k}>
-                <b>+{v.points}</b><meter aria-label={k} min="0" max="35" value={v.points}/>
+                <b>+{v.points}</b>
+                <meter aria-label={k} min="0" max="35" value={v.points} />
                 {k} · {v.reason}
               </div>
             ))}
@@ -522,15 +718,19 @@ function Detail({ id, back, chat, saved, provider, sync }) {
           </section>
           <section className="panel">
             <h2>Evidence timeline</h2>
-            <p>Oldest first · {d.event_counts.indexed} indexed observations in snapshot · {d.inferred_links.length} inferred links</p>
+            <p>
+              Oldest first · {d.event_counts.indexed} indexed observations in
+              snapshot · Inferred links {d.inferred_links.length}
+            </p>
             {d.event_counts?.native_rows > 0 && (
               <p className="mt-3">
-                {d.event_counts.indexed} indexed · {d.event_counts.unique_native} unique native Sysmon ·{" "}
+                {d.event_counts.unique_native} unique native Sysmon ·{" "}
                 {d.event_counts.native_duplicates} duplicate Sysmon
               </p>
             )}
             {d.indexed_copies && <p className="mt-3">{d.indexed_copies}</p>}
-            {events.slice(0,20).map((e) => (
+            {!events.length && !err && <p role="status">Loading timeline…</p>}
+            {events.slice(0, 20).map((e) => (
               <div className="row observed" key={e.key || "trigger"}>
                 <Clock />
                 <div>
@@ -639,7 +839,8 @@ function Chat({ items, id, provider, sync }) {
       >
         <input
           className="control grow min-w-0"
-          aria-label="Investigation question" maxLength={500}
+          aria-label="Investigation question"
+          maxLength={500}
           placeholder="Ask about an incident or today's activity"
           value={text}
           onChange={(e) => edit(e.target.value)}
@@ -673,7 +874,7 @@ function Chat({ items, id, provider, sync }) {
           </button>
         ))}
       </div>
-      {busy && <Progress provider={provider.model || provider.provider}/>}
+      {busy && <Progress provider={provider.model || provider.provider} />}
       {history.map((x, i) => (
         <div key={history.length - i} className="mt-6">
           <b>
@@ -727,38 +928,92 @@ function App() {
     select(target);
     menu(false);
     window.scrollTo(0, 0);
+    requestAnimationFrame(() =>
+      document.querySelector("h1")?.focus({ preventScroll: true }),
+    );
   }
   const { data, health, rules, provider } = info || {},
     items = data?.items || [];
-  function syncProvider(){
-    api("/ai/status").then(provider=>set(prev=>prev ? {...prev,provider}:prev)).catch(()=>{});
+  function syncProvider() {
+    api("/ai/status")
+      .then((provider) => set((prev) => (prev ? { ...prev, provider } : prev)))
+      .catch(() => {});
   }
   const title = page === 1 && id ? "Incident #" + id : pages[page];
   const demo = health?.mode === "demo" || location.port === "8766";
   const online = firedRecent(health) && !error;
+  const count = (f) => items.filter(f).length;
   const metrics = [
-    ["Total incidents", items.length, Layers],
+    [
+      "Total incidents",
+      items.length,
+      Layers,
+      count((x) => x.status === "New") +
+        " new · " +
+        count((x) => x.status === "Investigating") +
+        " in review",
+    ],
     [
       "High & critical",
-      items.filter((x) => x.score >= 50).length,
+      count((x) => x.score >= 50),
       TriangleAlert,
+      count((x) => x.score >= 75) + " critical",
     ],
     [
       "Direct incidents",
-      items.filter((x) => x.origin === "direct").length,
+      count((x) => x.origin === "direct"),
       Activity,
+      count((x) => x.origin === "fired") + " fired only",
     ],
-    ["Fired alerts", items.filter((x) => x.origin === "fired").length, Radio],
+    [
+      "Rules observed",
+      new Set(items.flatMap((x) => x.detections)).size,
+      ScanLine,
+      "Of " + (rules?.length || 0) + " reviewed rules",
+    ],
   ];
+  useEffect(() => {
+    if (mobile) document.querySelector(".visibleNav .active")?.focus();
+    function escape(e) {
+      if (mobile && e.key === "Escape") {
+        menu(false);
+        requestAnimationFrame(() =>
+          document.querySelector("[aria-label=Navigation]")?.focus(),
+        );
+      }
+    }
+    const desktop = window.matchMedia("(min-width:1081px)");
+    const close = () => {
+      if (desktop.matches) menu(false);
+    };
+    desktop.addEventListener("change", close);
+    window.addEventListener("keydown", escape);
+    return () => {
+      desktop.removeEventListener("change", close);
+      window.removeEventListener("keydown", escape);
+    };
+  }, [mobile]);
   return (
     <div>
+      {mobile && (
+        <button
+          className="scrim"
+          tabIndex={-1}
+          aria-label="Dismiss menu"
+          onClick={() => menu(false)}
+        />
+      )}
       <aside className={mobile ? "visibleNav" : ""}>
         <div className="brand">
           <div className="logo">
             <ShieldCheck />
           </div>
           CyberRange <em>AI</em>
-          <button className="mobile ml-auto" onClick={() => menu(false)}>
+          <button
+            aria-label="Close navigation"
+            className="mobile ml-auto"
+            onClick={() => menu(false)}
+          >
             <X />
           </button>
         </div>
@@ -769,6 +1024,7 @@ function App() {
             <button
               className={"nav " + (page === i ? "active" : "")}
               key={name}
+              aria-current={page === i ? "page" : undefined}
               onClick={() => go(i)}
             >
               <Icon />
@@ -810,7 +1066,7 @@ function App() {
           </div>
         </div>
       </aside>
-      <main>
+      <main inert={mobile}>
         <header className="spread">
           <div className="flex gap-3 items-center">
             <button
@@ -837,10 +1093,12 @@ function App() {
         <article>
           <div className="spread flex-wrap gap-4">
             <div>
-              <h1>{page === 0 ? "Security overview" : title}</h1>
+              <h1 tabIndex={-1}>{page === 0 ? "Security overview" : title}</h1>
               <p className="mt-1">
                 {page === 0
-                  ? "Monitor detections and investigate activity across your lab."
+                  ? data
+                    ? "Incident snapshot · " + stamp(data.end)
+                    : "Local incident snapshot"
                   : page === 3
                     ? "Explore recorded evidence with guided questions."
                     : "CyberRange AI · Local workspace"}
@@ -879,10 +1137,17 @@ function App() {
           </div>
           {error && (
             <p role="alert">
-              {error} {info ? "Showing previous snapshot." : ""}
+              {error}{" "}
+              {info
+                ? "Showing previous snapshot."
+                : "No snapshot available. Use Refresh to retry."}
             </p>
           )}
-          {!info && !error && <p role="status">Loading local evidence…</p>}
+          {!info && !error && (
+            <section className="panel empty" role="status">
+              Loading local evidence…
+            </section>
+          )}
           {info && (
             <>
               {demo && (
@@ -908,19 +1173,23 @@ function App() {
               {page === 0 && (
                 <>
                   <div className="metrics grid grid-cols-2 xl:grid-cols-4 gap-4">
-                    {metrics.map(([title, num, Icon], i) => (
-                      <section key={title} className="panel metric">
+                    {metrics.map(([title, num, Icon, hint], i) => (
+                      <section
+                        key={title}
+                        className="panel metric"
+                        style={{ "--accent": tones[i] }}
+                      >
                         <div>
                           <p>{title}</p>
                           <strong>{num}</strong>
+                          <span className="tiny">{hint}</span>
                         </div>
                         <Glyph icon={Icon} tone={i} />
                       </section>
                     ))}
                   </div>
-                  <Pulse health={health} open={() => go(4)} />
                   <div className="graphs">
-                    <Trend data={data} />
+                    <Trend key={hours} data={data} />
                     <Severity items={items} />
                   </div>
                   <Queue
@@ -928,6 +1197,7 @@ function App() {
                     open={(n) => go(1, n)}
                     more={() => go(1)}
                   />
+                  <Pulse health={health} open={() => go(4)} />
                 </>
               )}
               {page === 1 &&
@@ -935,8 +1205,9 @@ function App() {
                   <Detail
                     key={id + "-" + manual}
                     id={id}
-                    provider={provider} sync={syncProvider}
-                    saved={()=>refresh(v=>v+1)}
+                    provider={provider}
+                    sync={syncProvider}
+                    saved={() => refresh((v) => v + 1)}
                     back={() => go(1)}
                     chat={() => go(3, id)}
                   />
@@ -944,7 +1215,14 @@ function App() {
                   <Queue items={items} open={(n) => go(1, n)} />
                 ))}
               {page === 2 && <Rules rules={rules} items={items} />}
-              {page === 3 && <Chat items={items} id={id} provider={provider} sync={syncProvider}/>}
+              {page === 3 && (
+                <Chat
+                  items={items}
+                  id={id}
+                  provider={provider}
+                  sync={syncProvider}
+                />
+              )}
               {page === 4 && (
                 <>
                   <Pulse
@@ -956,8 +1234,18 @@ function App() {
                   <Operations health={health} provider={provider} />
                 </>
               )}
-              {page === 5 && <Coverage data={data} open={id=>go(1,id)} />}
-              {page === 6 && <Settings provider={provider} check={async()=>{const status=await api("/ai/ollama-status",{});set(prev=>prev ? {...prev,provider:status}:prev)}} />}
+              {page === 5 && <Coverage data={data} open={(id) => go(1, id)} />}
+              {page === 6 && (
+                <Settings
+                  provider={provider}
+                  check={async () => {
+                    const status = await api("/ai/ollama-status", {});
+                    set((prev) =>
+                      prev ? { ...prev, provider: status } : prev,
+                    );
+                  }}
+                />
+              )}
               <footer className="spread flex-wrap gap-2">
                 <span>Read-only collection · Local analyst reviews</span>
                 <span>Snapshot {stamp(data.end)}</span>

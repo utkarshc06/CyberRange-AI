@@ -63,3 +63,6 @@ __pycache__/
 node_modules/
 dist/
 frontend/dashboard-smoke.png
+frontend/screenshots/
+frontend/test-results/
+frontend/playwright-report/
