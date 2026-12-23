@@ -18,8 +18,8 @@ SYSMON_EVIDENCE = r'''search ((index=main (EventCode=1 OR EventCode=4624 OR Even
 | eval proc=if(discovery=1,soc_proc,proc), EventCode=if(discovery=1,1,EventCode), Computer=if(discovery=1,coalesce(soc_host,Computer,host),Computer)
 | where (index="main" AND (EventCode=4624 OR EventCode=4625 OR (EventCode=1 AND ((discovery=1 OR (soc_xml=0 AND in(proc,"systeminfo.exe","hostname.exe","whoami.exe","ipconfig.exe","net.exe","tasklist.exe"))) OR (in(proc,"powershell.exe","pwsh.exe") AND ps_flag=1))))) OR (index="linux" AND isnotnull(auth)) OR (index="suricata" AND ((proto="TCP" AND isnotnull(dest_port)) OR sig=1000001)) OR (index="web_security" AND isnotnull(client))
 | head 300
-| eval epoch=_time+0, event_id=md5(index.": "._cd.": "._raw)
-| table epoch event_id index host Computer User TargetUserName IpAddress EventCode proc ps_flag auth account peer client src_ip dest_ip dest_port proto sig discovery soc_record soc_utc soc_event'''
+| eval epoch=_time+0, indexed_epoch=_indextime+0, event_id=md5(index.": "._cd.": "._raw)
+| table epoch indexed_epoch event_id index host Computer User TargetUserName IpAddress EventCode proc ps_flag auth account peer client src_ip dest_ip dest_port proto sig discovery soc_record soc_utc soc_event'''
 
 # Compatibility name for existing callers.
 EVIDENCE = SYSMON_EVIDENCE

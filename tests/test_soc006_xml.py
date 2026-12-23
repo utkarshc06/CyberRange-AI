@@ -9,7 +9,7 @@ from unittest.mock import Mock
 
 from backend.analysis import facts
 from backend.api import Store
-from backend.evidence import investigation, persist, scan
+from backend.evidence import ingestion_delay, investigation, persist, scan
 from backend.intelligence import assess, detect, normalize
 from backend.lab_review import mark_discovery
 from backend.queries import SYSMON_EVIDENCE
@@ -29,6 +29,16 @@ class XmlDiscovery(unittest.TestCase):
     def setUp(self):
         self.sample = [fixture(n, name) for n, name in
                        enumerate(("hostname", "whoami", "systeminfo"))]
+
+    def test_ingestion_delay_is_aggregate_only(self):
+        self.assertIn("indexed_epoch=_indextime+0", SYSMON_EVIDENCE)
+        self.assertIn("| table epoch indexed_epoch event_id", SYSMON_EVIDENCE)
+        rows = [dict(self.sample[0], indexed_epoch=value) for value in
+                ("1700000001.5", 1700000004, "nan", None, 1699999999)]
+        self.assertEqual(ingestion_delay(rows + self.sample),
+                         dict(samples=2, negative=1, median_seconds=2.75, max_seconds=4))
+        self.assertIsNone(ingestion_delay(self.sample)["median_seconds"])
+        self.assertNotIn("indexed_epoch", normalize(rows[0]))
 
     def test_production_request(self):
         client = SplunkClient.__new__(SplunkClient)

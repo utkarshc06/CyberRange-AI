@@ -287,7 +287,7 @@ The verified assessment was Authorized lab validation, with no confirmed comprom
 
 Within a correlation batch, SOC-006 uses one execution per normalized host, Sysmon Event ID 1 record number, UTC timestamp and command basename. The earliest Splunk event time wins, with the fingerprint breaking ties. Incomplete identities retain fingerprint matching. Three distinct commands must still occur on the same host less than 300 seconds apart. Replayed copies cannot extend the detection window or advance the trigger time within that batch.
 
-The timeline and report retain indexed fingerprints. Risk uses one representative per complete native identity. Copilot finding counts and model inputs use distinct executions within the available evidence. Live validation applies the start time after deduplication. The reviewed SPL is unchanged.
+The timeline and report retain indexed fingerprints. Risk uses one representative per complete native identity. Copilot finding counts and model inputs use distinct executions within the available evidence. Live validation applies the start time after deduplication. The later approved index-time addition leaves detection predicates unchanged.
 
 An additive SQLite index matches complete native identities against stored SOC-006 evidence across polls and collector restarts. A new fingerprint of an existing execution stays visible in its original incident, even if it arrives alone. Replay-only groups produce zero new matches. Mixed groups are checked again with the stored event times. Existing incidents are retained. The lookup covers persisted evidence only, so unmatched candidates still depend on the rolling cache.
 
@@ -299,3 +299,5 @@ Risk is calculated on read. Phase 8.2 applies the existing weights, caps and sev
 #### Collection diagnostics
 
 Collection details show raw candidate rows, unique fingerprints and the subset with complete Sysmon identities. Duplicate Sysmon rows equal native rows minus distinct identities in the current export, excluding cached observations. Incident details count the displayed evidence snapshot instead. The 300-row warning indicates possible truncation. The last successful direct collection is separate from fired and ingestion polls.
+
+The approved export adds indexed_epoch from Splunk _indextime. Collection details show median and maximum seconds from event time to index time across the latest exported candidates, with a sample count. Missing timestamps give no measurement. Negative differences are counted separately because clock skew and timestamp precision can affect them. Index times are discarded after aggregation. This measures ingestion, excluding the subsequent wait for a poll.

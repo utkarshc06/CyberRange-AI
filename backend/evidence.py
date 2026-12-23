@@ -1,6 +1,8 @@
 """SQLite extension for direct evidence. Fired triggers retain their own provenance."""
 from contextlib import closing
 import json
+import math
+from statistics import median
 import sqlite3
 import time
 
@@ -23,6 +25,27 @@ def migrate(db):
         json_extract(observation,'$.sysmon_utc'), json_extract(observation,'$.kind'), ts, key)
         WHERE rule=6""")
     db.execute("CREATE TABLE IF NOT EXISTS scans(id INTEGER PRIMARY KEY, started INTEGER)")
+
+
+def ingestion_delay(rows):
+    """Paired timestamps from this export only. Keep skew out of latency statistics."""
+    delays = []
+    negative = 0
+    for row in rows:
+        try:
+            indexed = float(row["indexed_epoch"])
+            delay = indexed - float(row["epoch"])
+        except (KeyError, ValueError, TypeError, OverflowError):
+            continue
+        if not math.isfinite(delay) or indexed <= 0:
+            continue
+        if delay < 0:
+            negative += 1
+        else:
+            delays.append(delay)
+    return dict(samples=len(delays), negative=negative,
+                median_seconds=round(median(delays), 2) if delays else None,
+                max_seconds=round(max(delays), 2) if delays else None)
 
 
 def scan(path, source, window=300, *, cache=None):
@@ -55,6 +78,7 @@ def scan(path, source, window=300, *, cache=None):
     created, added = _persist(path, hits, logins, window, candidates)
     return dict(rows=len(rows), at_cap=len(rows)==300, matches=len(hits),
                 candidates_by_index={k: sum(r["index"]==k for r in rows) for k in INDEXES},
+                ingestion_delay=ingestion_delay(rows),
                 native_rows=len(native), unique_native=len(set(native)),
                 native_duplicates=len(native)-len(set(native)),
                 unique_candidates=len({r["event_id"] for r in rows}),
