@@ -147,6 +147,7 @@ export function Operations({ health }) {
         <div className="topology">
           {sources.map(([key, label, Icon]) => {
             const count = t.counts?.[key],
+              delay = d.delay_by_index?.[key],
               active = count > 0 && !stale(t.last_success) && !t.error;
             return (
               <div key={key}>
@@ -167,6 +168,16 @@ export function Operations({ health }) {
                           : "No recent row"}
                 </p>
                 <p>{num(d.candidates_by_index?.[key])} candidates</p>
+                {delay && !demo && d.candidates_by_index?.[key] > 0 && (
+                  <details>
+                    <summary>Timing sample</summary>
+                    <p>Median (s) {num(delay.median_seconds)}</p>
+                    <p>Nonnegative {num(delay.samples)}</p>
+                    <p>Negative under 1 s {num(delay.negative_subsecond)}</p>
+                    <p>Negative 1 s or more {num(delay.negative_at_least_second)}</p>
+                    <p>Missing {num(delay.missing)}</p>
+                  </details>
+                )}
               </div>
             );
           })}

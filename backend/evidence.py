@@ -27,10 +27,10 @@ def migrate(db):
     db.execute("CREATE TABLE IF NOT EXISTS scans(id INTEGER PRIMARY KEY, started INTEGER)")
 
 
-def ingestion_delay(rows):
+def ingestion_delay(rows, *, breakdown=False):
     """Paired timestamps from this export only. Keep skew out of latency statistics."""
     delays = []
-    negative = 0
+    negative = subsecond = 0
     for row in rows:
         try:
             indexed = float(row["indexed_epoch"])
@@ -41,11 +41,16 @@ def ingestion_delay(rows):
             continue
         if delay < 0:
             negative += 1
+            subsecond += int(delay > -1)
         else:
             delays.append(delay)
-    return dict(samples=len(delays), negative=negative,
+    result = dict(samples=len(delays), negative=negative,
                 median_seconds=round(median(delays), 2) if delays else None,
                 max_seconds=round(max(delays), 2) if delays else None)
+    if breakdown:
+        result.update(negative_subsecond=subsecond, negative_at_least_second=negative-subsecond,
+                      missing=len(rows)-len(delays)-negative)
+    return result
 
 
 def scan(path, source, window=300, *, cache=None):
@@ -79,6 +84,8 @@ def scan(path, source, window=300, *, cache=None):
     return dict(rows=len(rows), at_cap=len(rows)==300, matches=len(hits),
                 candidates_by_index={k: sum(r["index"]==k for r in rows) for k in INDEXES},
                 ingestion_delay=ingestion_delay(rows),
+                delay_by_index={k: ingestion_delay([r for r in rows if r["index"] == k],
+                                                   breakdown=True) for k in INDEXES},
                 native_rows=len(native), unique_native=len(set(native)),
                 native_duplicates=len(native)-len(set(native)),
                 unique_candidates=len({r["event_id"] for r in rows}),

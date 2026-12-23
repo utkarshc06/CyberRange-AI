@@ -64,6 +64,17 @@ class CollectionTests(unittest.IsolatedAsyncioTestCase):
             result = scan(self.path,self.source,cache=cache)
         self.assertEqual(result["matches"],0)
 
+    def test_per_index_delay_separates_precision_and_larger_offsets(self):
+        sample = rows()
+        for row, offset in zip(sample, (-0.999, -1, -20, 0, 12)):
+            row["indexed_epoch"] = row["epoch"] + offset
+        self.source.evidence.return_value = sample + [dict(sample[0], indexed_epoch=None)]
+        delays = scan(self.path, self.source)["delay_by_index"]
+        self.assertEqual(delays[sample[0]["index"]], dict(samples=2, median_seconds=6,
+                         max_seconds=12, negative=3, negative_subsecond=1,
+                         negative_at_least_second=2, missing=1))
+        self.assertEqual(sum(group["negative"] for group in delays.values()), 3)
+
     def test_cap_and_duplicates(self):
         self.source.evidence.return_value = rows(1)*300
         data = scan(self.path,self.source,cache={})

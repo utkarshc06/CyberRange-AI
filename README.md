@@ -335,3 +335,5 @@ The masked lab login passes the password directly to the pinned client. It does 
 Health responses expose only reviewed failure categories or HTTP status codes. Unexpected exception messages are suppressed.
 
 Save reports and backup copies outside the checkout. Git excludes generated incident text downloads, backup directories and common backup suffixes. Renaming sensitive artifacts can bypass filename rules.
+
+In Infrastructure, expand Timing sample for each index with candidates. A negative difference smaller than one second can reflect timestamp precision. Larger negative offsets need clock and extraction checks. Counts are diagnostic observations only and never change detection thresholds or scoring.
