@@ -301,3 +301,23 @@ Risk is calculated on read. Phase 8.2 applies the existing weights, caps and sev
 Collection details show raw candidate rows, unique fingerprints and the subset with complete Sysmon identities. Duplicate Sysmon rows equal native rows minus distinct identities in the current export, excluding cached observations. Incident details count the displayed evidence snapshot instead. The 300-row warning indicates possible truncation. The last successful direct collection is separate from fired and ingestion polls.
 
 The approved export adds indexed_epoch from Splunk _indextime. Collection details show median and maximum seconds from event time to index time across the latest exported candidates, with a sample count. Missing timestamps give no measurement. Negative differences are counted separately because clock skew and timestamp precision can affect them. Index times are discarded after aggregation. This measures ingestion, excluding the subsequent wait for a poll.
+
+#### Phase 8.2 verification on 2026-12-23
+
+All seven rules have offline coverage. The live review used two bounded direct exports, sequential ingestion counts and a separate grouped Sysmon diagnostic. The grouped sample reached its 3,000-event bound. It cannot establish full coverage. Production evidence was backed up and integrity checked. Validation writes used temporary SQLite only.
+
+| Rule | Live evidence in this review | Extraction or reliability limit |
+| --- | --- | --- |
+| SOC-001 | Linux ingestion only | Requires standard sshd failure text and a parseable peer. Alternate formats may be missed. |
+| SOC-002 | TCP candidates extracted, no qualifying group | Requires EVE protocol, both addresses and valid ports. Volume can consume the shared cap. |
+| SOC-003 | No qualifying observation | Depends on extracted EventCode, Image and CommandLine. The discovery XML adapter does not supply these for PowerShell. |
+| SOC-004 | Successful Windows logins only | Requires extracted 4625 and a usable host. A forwarding host fallback can merge endpoint identities. |
+| SOC-005 | No web candidates | Requires the expected client-first access format, exact login path, POST and 401. Proxy or format changes can affect grouping. |
+| SOC-006 | Positive live detection | Six fingerprints represented three complete native executions. Missing record ID or UTC prevents native matching. |
+| SOC-007 | Suricata traffic only | Depends on the extracted signature ID. Signature 1000001 is validation only. |
+
+The follow-up export contained 115 rows below the cap. Its six native Sysmon rows produced one Medium 28 detection. Median Sysmon ingestion delay was 148.43 seconds and maximum was 249.10 seconds. Across all candidates 71 nonnegative measurements had a median of 1.37 seconds and maximum of 577.31 seconds. The other 44 were negative. Check timestamp precision and clock alignment before generalizing. Missing matches do not prove a detector failed or that activity was absent.
+
+Replaying each of two existing genuine incidents in isolated storage produced one incident for three native records. Six additional indexed copies per incident remained visible. Repeating the export inserted nothing. The same nine observations scored 40 by the indexed method and 28 by the native method.
+
+Local qwen3:4b validation used a genuine SOC-006 snapshot. The initial request fell back after 10.060 seconds. A warm request validated in 2.256 seconds including local HTTP overhead. Three local citations matched the snapshot and both recommendations matched approved checks. Copilot reused the validated choice for summary and next steps. Risk explanation remained deterministic. These timings are individual observations.
