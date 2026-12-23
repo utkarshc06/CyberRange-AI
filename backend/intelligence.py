@@ -72,12 +72,18 @@ def normalize(row):
                 kind = "service_scan"
     if kind:
         meta = {}
-        if index == "main" and str(row.get("discovery")) == "1":
-            if str(row.get("soc_event")) != "1" or code != "1" or kind == "powershell":
+        discovery = str(row.get("discovery")) == "1"
+        xml_ps = str(row.get("xml_ps")) == "1"
+        if index == "main" and (discovery or xml_ps):
+            if (str(row.get("soc_event")) != "1" or code != "1" or discovery == xml_ps
+                    or xml_ps != (kind == "powershell")):
                 return None
+            if xml_ps:
+                meta["process_name"] = image
             meta["sysmon_event_id"] = 1
             record = str(row.get("soc_record", ""))
-            if re.fullmatch(r"[0-9]{1,20}", record):
+            if (re.fullmatch(r"[0-9]{1,20}", record)
+                    and (not xml_ps or (clean(row.get("Computer")) and 0 < int(record) < 2**64))):
                 meta["record_id"] = record
             utc = row.get("soc_utc")
             if isinstance(utc, str) and re.fullmatch(r"[0-9 :.-]{19,26}", utc):
@@ -166,7 +172,12 @@ def native_identity(event):
     """Use only complete Sysmon process identities, never a partial record number."""
     if (event.get("source") == "main" and event.get("sysmon_event_id") == 1
             and event.get("host") and event.get("record_id") and event.get("sysmon_utc")):
-        return event["host"], event["record_id"], event["sysmon_utc"], event["kind"]
+        process = event["kind"]
+        if process == "powershell":
+            process = event.get("process_name")
+            if process not in ("powershell.exe", "pwsh.exe"):
+                return None
+        return event["host"], event["record_id"], event["sysmon_utc"], process
 
 
 def partition_events(observations):
@@ -218,7 +229,7 @@ def detect_events(observations):
             last = event["ts"]
     # Restore audit evidence only after deciding which windows qualify.
     for rule, group in hits:
-        if rule == 6:
+        if rule in (3, 6):
             group.extend([copy for e in group for copy in copies.get(e["key"], ())])
     return hits, logins
 

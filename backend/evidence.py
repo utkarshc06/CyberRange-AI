@@ -24,6 +24,10 @@ def migrate(db):
         json_extract(observation,'$.host'), json_extract(observation,'$.record_id'),
         json_extract(observation,'$.sysmon_utc'), json_extract(observation,'$.kind'), ts, key)
         WHERE rule=6""")
+    db.execute("""CREATE INDEX IF NOT EXISTS powershell_native ON evidence(
+        json_extract(observation,'$.host'), json_extract(observation,'$.record_id'),
+        json_extract(observation,'$.sysmon_utc'), json_extract(observation,'$.process_name'), ts, key)
+        WHERE rule=3""")
     db.execute("CREATE TABLE IF NOT EXISTS scans(id INTEGER PRIMARY KEY, started INTEGER)")
 
 
@@ -98,47 +102,50 @@ def reviewed_identity(incident, rule, event):
         return incident, *identity
 
 
-def stored_execution(db, identity):
-    return db.execute("""SELECT incident, observation,
+def stored_execution(db, rule, identity):
+    # Only fixed expressions matching the two partial indexes can enter SQL.
+    field = "process_name" if rule == 3 else "kind"
+    return db.execute(f"""SELECT incident, observation,
             EXISTS(SELECT 1 FROM lab_validation WHERE key=evidence.key)
-            FROM evidence WHERE rule=6 AND json_extract(observation,'$.host')=?
+            FROM evidence WHERE rule=? AND json_extract(observation,'$.host')=?
             AND json_extract(observation,'$.record_id')=?
             AND json_extract(observation,'$.sysmon_utc')=?
-            AND json_extract(observation,'$.kind')=?
+            AND json_extract(observation,'$.{field}')=?
             AND json_extract(observation,'$.source')='main'
             AND json_extract(observation,'$.sysmon_event_id')=1
-            ORDER BY ts,key LIMIT 1""", identity).fetchone()
+            ORDER BY ts,key LIMIT 1""", (rule, *identity)).fetchone()
 
 
-def restore_native(db, hits, candidates):
+def restore_native(db, hits, candidates, target):
     """Anchor replays to stored executions even after the collector restarts."""
-    discovery = {e["key"]: e for rule, group in hits if rule == 6 for e in group}
-    discovery.update((e["key"], e) for e in candidates)
+    pending = {e["key"]: e for rule, group in hits if rule == target for e in group}
+    pending.update((e["key"], e) for e in candidates
+                   if (e["kind"] == "powershell") == (target == 3))
     added = 0
     originals = {}
-    for key, event in list(discovery.items()):
+    for key, event in list(pending.items()):
         identity = native_identity(event)
         if not identity:
             continue
-        prior = stored_execution(db, identity)
+        prior = stored_execution(db, target, identity)
         if not prior:
             continue
         incident, data, lab = prior
         original = json.loads(data)
         originals[original["key"]] = original
-        del discovery[key]
+        del pending[key]
         if key == original["key"]:
             continue
-        inserted = db.execute("""INSERT INTO evidence VALUES(?,?,6,?,?,NULL)
-            ON CONFLICT(key) DO NOTHING""", (key, incident, event["ts"], json.dumps(event)))
+        inserted = db.execute("""INSERT INTO evidence VALUES(?,?,?,?,?,NULL)
+            ON CONFLICT(key) DO NOTHING""", (key, incident, target, event["ts"], json.dumps(event)))
         if inserted.rowcount:
             added += 1
-            if lab:
+            if lab and target == 6:
                 db.execute("INSERT INTO lab_validation(key) VALUES(?)", (key,))
     if originals:
         # Re-evaluate mixed groups using stored times. Copies alone cannot fire.
-        groups, _ = detect_events([*originals.values(), *discovery.values()])
-        hits[:] = [(rule, group) for rule, group in hits if rule != 6]
+        groups, _ = detect_events([*originals.values(), *pending.values()])
+        hits[:] = [(rule, group) for rule, group in hits if rule != target]
         hits.extend((rule, group) for rule, group in groups
                     if any(e["key"] not in originals for e in group))
     return added
@@ -156,7 +163,7 @@ def _persist(path, hits, logins, window, candidates):
     with closing(sqlite3.connect(path)) as db, db:
         db.execute("PRAGMA foreign_keys=ON")
         db.execute("BEGIN IMMEDIATE")
-        added = restore_native(db, hits, candidates)
+        added = sum(restore_native(db, hits, candidates, rule) for rule in (3, 6))
         if not hits and not logins:
             return 0, added
         times = [e["ts"] for _, group in hits for e in group] + [e["ts"] for e in logins]
@@ -168,8 +175,8 @@ def _persist(path, hits, logins, window, candidates):
                 (min(times)-max(window, 300), max(times)+max(window, 300))):
             previous = json.loads(data)
             # A late indexed copy must not bridge unrelated correlation windows.
-            if rule == 6 and (native := native_identity(previous)):
-                prior = stored_execution(db, native)
+            if rule in (3, 6) and (native := native_identity(previous)):
+                prior = stored_execution(db, rule, native)
                 if prior and json.loads(prior[1])["key"] != previous["key"]:
                     continue
             recent.setdefault(incident, []).append((rule, previous))
@@ -179,7 +186,7 @@ def _persist(path, hits, logins, window, candidates):
         def attach(rule, group):
             nonlocal created, added
             evidence = group
-            if rule == 6:
+            if rule in (3, 6):
                 group, _ = partition_events(group)
             incident = None
             inference = None
@@ -222,7 +229,7 @@ def _persist(path, hits, logins, window, candidates):
                     if reviewed_identity(incident, rule, event) in reviewed:
                         db.execute("INSERT INTO lab_validation(key) VALUES(?)", (event["key"],))
                     added += 1
-                    if rule != 6 or event in group:
+                    if rule not in (3, 6) or event in group:
                         recent.setdefault(incident, []).append((rule, event))
             db.execute("UPDATE incidents SET triggered=max(triggered,?) WHERE id=?",
                        (group[-1]["ts"], incident))

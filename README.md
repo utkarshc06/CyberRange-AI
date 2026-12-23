@@ -365,3 +365,7 @@ The December 23 lab run observed SOC-007 for the expected Kali-to-Ubuntu echo an
 Validation labels describe historical checks rather than current service health. Restart running servers to load catalog changes. The test suite uses synthetic temporary evidence only.
 
 See the [Phase 8.5 operational record](docs/phase-8-5.md) for the live and historical checks, limitations and restart procedure.
+
+### Phase 9 | Native PowerShell identity
+
+The approved export adds only the xml_ps discriminator. For future matching XML records, the existing native execution pipeline uses host, Event ID 1, record number, UTC and executable basename. The two PowerShell basenames remain distinct. Incomplete identities remain fingerprint-based. Existing observations are never backfilled from timestamp proximity. Back up SQLite before startup adds the lookup index.
