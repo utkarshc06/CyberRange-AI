@@ -1,0 +1,49 @@
+import tempfile
+import time
+import unittest
+from pathlib import Path
+from unittest.mock import Mock
+
+import httpx
+
+from backend.api import create_app, Store
+from backend.evidence import scan
+from .test_intelligence import rows
+
+
+class Dashboard(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        self.path = Path(self.enterContext(tempfile.TemporaryDirectory()))/"db"
+        self.source = Mock()
+        app = create_app(self.source,self.path)
+        self.client = await self.enterAsyncContext(httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app),base_url="http://localhost"))
+
+    async def test_empty_and_range(self):
+        self.assertEqual((await self.client.get("/dashboard")).json()["items"], [])
+        self.assertEqual((await self.client.get("/dashboard?hours=9999")).status_code,422)
+        self.assertFalse(self.source.mock_calls)
+
+    async def test_score(self):
+        sample = rows()
+        for i,e in enumerate(sample):
+            e["epoch"] = int(time.time())-100+i
+        self.source.evidence.return_value = sample
+        scan(self.path, self.source)
+        risk = (await self.client.get("/incidents/1/risk")).json()
+        item = (await self.client.get("/dashboard")).json()["items"][0]
+        self.assertEqual(item["score"], risk["score"])
+        self.assertEqual(item["origin"], "direct")
+        self.source.evidence.assert_called_once()
+
+    async def test_bounded_and_redacted(self):
+        now = int(time.time())
+        self.source.fired.return_value = [(str(i),"secret",now-i) for i in range(110)]
+        Store(self.path).ingest(self.source)
+        response = await self.client.get("/dashboard?hours=168")
+        self.assertNotIn("secret", response.text)
+        self.assertTrue(response.json()["truncated"])
+        self.assertEqual(len(response.json()["items"]),100)
+        r = await self.client.post("/copilot", json={"question":"hello", "token":"secret"})
+        self.assertEqual(r.status_code,422)
+        self.assertNotIn("secret",r.text)

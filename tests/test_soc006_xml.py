@@ -1,0 +1,122 @@
+"""Synthetic XML and exported rows. No provider calls or live database."""
+
+import re
+
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import unittest
+from unittest.mock import Mock
+
+from backend.api import Store
+from backend.evidence import investigation, persist
+from backend.intelligence import detect, normalize
+from backend.lab_review import mark_discovery
+from backend.queries import SYSMON_EVIDENCE
+from backend.reports import report
+from backend.validate_live import discovery_sequence
+from backend.splunk_client import SplunkClient
+
+
+def fixture(n, name):
+    return dict(index="main", host="forwarder", Computer="LAB", epoch=1700000000+n,
+                EventCode="1", soc_event="1", discovery="1", proc=name+".exe",
+                soc_record=str(n+100), soc_utc=f"2023-11-14 22:13:{20+n}.100",
+                event_id=f"{n:032x}")
+
+
+class XmlDiscovery(unittest.TestCase):
+    def setUp(self):
+        self.sample = [fixture(n, name) for n, name in
+                       enumerate(("hostname", "whoami", "systeminfo"))]
+
+    def test_production_request(self):
+        client = SplunkClient.__new__(SplunkClient)
+        client._post = Mock(return_value=[])
+        client.evidence()
+        client._post.assert_called_once_with(dict(search=SYSMON_EVIDENCE, earliest_time="-15m",
+                                                latest_time="now", max_time=20, output_mode="json"))
+        self.assertIn('sourcetype="XmlWinEventLog:Microsoft-Windows-Sysmon/Operational"', SYSMON_EVIDENCE)
+        self.assertIn("soc_event=1", SYSMON_EVIDENCE)
+        self.assertIn('event_id=md5(index.": "._cd.": "._raw)', SYSMON_EVIDENCE)
+        self.assertEqual(SYSMON_EVIDENCE.count("| head 300"), 1)
+        self.assertLess(SYSMON_EVIDENCE.index("eval discovery"), SYSMON_EVIDENCE.index("| head"))
+        self.assertNotIn("| stats", SYSMON_EVIDENCE)
+        self.assertNotIn("_raw", SYSMON_EVIDENCE.split("| table")[-1])
+
+    def test_production_rex_patterns(self):
+        # Exercise the actual capture patterns on synthetic XML in both quote styles.
+        patterns = re.findall(r'^\| rex field=_raw "(.*soc_.*)"$', SYSMON_EVIDENCE, re.M)
+        self.assertEqual(len(patterns), 5)
+        for quote in ("'", '"'):
+            xml = (r"<Event><System><EventID>1</EventID><EventRecordID>100</EventRecordID>"
+                   r"<Computer>LAB</Computer></System><EventData>"
+                   r"<Data Name='ParentImage'>C:\Windows\parent.exe</Data>"
+                   r"<Data Name='Image'>C:\Windows\System32\WHOAMI.EXE</Data>"
+                   r"<Data Name='UtcTime'>2023-11-14 22:13:20.100</Data></EventData></Event>")
+            fields = {}
+            for p in patterns:
+                fields.update(re.search(p.replace("(?<soc_", "(?P<soc_"),
+                                        xml.replace("'",quote)).groupdict())
+            self.assertEqual(fields["soc_image"].split("\\")[-1].lower(), "whoami.exe")
+            self.assertEqual(fields["soc_record"], "100")
+            self.assertEqual(fields["soc_event"], "1")
+            self.assertEqual(fields["soc_host"], "LAB")
+            self.assertEqual(fields["soc_utc"], "2023-11-14 22:13:20.100")
+
+    def test_xml_contract(self):
+        e = normalize(self.sample[0])
+        self.assertEqual(e["key"], self.sample[0]["event_id"])
+        self.assertEqual(e["host"], "lab")
+        self.assertEqual(e["sysmon_event_id"],1)
+        self.assertEqual(e["record_id"],"100")
+        self.assertEqual(e["sysmon_utc"],"2023-11-14T22:13:20.100000+00:00")
+        self.assertIsNone(normalize(dict(self.sample[0],soc_event="3")))
+        self.assertIsNone(normalize(dict(self.sample[0],proc="unrelated.exe")))
+        for name in ("systeminfo","hostname","whoami","ipconfig","net","tasklist"):
+            self.assertEqual(normalize(fixture(0,name))["kind"],name)
+            self.assertIn('"'+name+'.exe"',SYSMON_EVIDENCE.split("eval discovery=")[1].splitlines()[0])
+
+    def test_validation_requires_native_group(self):
+        events = list(map(normalize, self.sample))
+        self.assertTrue(discovery_sequence(events))
+        events[-1]["host"] = "other"
+        self.assertFalse(discovery_sequence(events))
+        events[-1]["host"] = "lab"
+        events[-1]["ts"] = events[0]["ts"]+300
+        self.assertFalse(discovery_sequence(events))
+
+    def test_host_time_distinctness(self):
+        first, second, third = self.sample
+        for modified in [dict(third,Computer="other"),dict(third,epoch=first["epoch"]+300),
+                         dict(third,proc=first["proc"]),dict(third,soc_event="5")]:
+            self.assertFalse(detect([first,second,modified])[0])
+        self.assertEqual(detect([first,second,dict(third,epoch=first["epoch"]+299)])[0][0][0],6)
+
+    def test_lab_attribution_is_exact_and_idempotent(self):
+        path = Path(self.enterContext(TemporaryDirectory()))/"temp.db"
+        store = Store(path)
+        sample = self.sample+[dict(self.sample[0],event_id="e"*32)]
+        self.assertEqual(persist(path,*detect(sample),300),(1,4))
+        self.assertEqual(persist(path,*detect(sample),300),(0,0))
+        item = store.read()[0]
+        before = investigation(path,item)
+        ids = [(e["record_id"],e["kind"],e["sysmon_utc"]) for e in map(normalize,self.sample)]
+        with self.assertRaises(ValueError):
+            mark_discovery(path,item["id"],"wrong",ids)
+        self.assertEqual(mark_discovery(path,item["id"],"lab",ids),4)
+        self.assertEqual(mark_discovery(path,item["id"],"lab",ids),0)
+        after = investigation(path,item)
+        self.assertEqual(before["risk"]["score"],after["risk"]["score"])
+        self.assertIn("Authorized lab validation",report(after))
+        self.assertIn("3 distinct Sysmon records",report(after))
+        self.assertEqual({t["id"] for t in after["risk"]["techniques"]},{"T1082","T1033"})
+        later = sample+[dict(sample[1],event_id="d"*32)]
+        self.assertEqual(persist(path,*detect(later),300),(0,1))
+        self.assertTrue(all(e["authorized_lab"] for e in investigation(path,item)["observed"]))
+        persist(path,*detect(later+[fixture(4,"tasklist")]),300)
+        mixed = investigation(path,item)
+        self.assertNotIn("Authorized lab validation",mixed["risk"]["assessment"])
+        self.assertEqual(sum(e["authorized_lab"] for e in mixed["observed"]),5)
+
+
+

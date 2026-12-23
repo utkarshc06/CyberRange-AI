@@ -1,0 +1,77 @@
+import os
+import secrets
+import ssl
+import unittest
+from unittest.mock import patch, MagicMock
+
+from backend.lab_tls import LabConnection, ADDRESS, lab_context
+from backend.splunk_client import SplunkClient, SplunkError
+
+
+class LabTests(unittest.TestCase):
+    def test_wrong_destination(self):
+        with self.assertRaises(ssl.SSLError):
+            LabConnection("other.invalid", 8089).connect()
+
+    @patch("backend.lab_tls.Path.read_text", return_value="invalid")
+    def test_bad_certificate(self, read):
+        with self.assertRaises(ValueError):
+            lab_context()
+
+    @patch("backend.lab_tls.socket.create_connection")
+    def test_changed_peer(self, connect):
+        context = MagicMock()
+        context.wrap_socket.return_value.getpeercert.return_value = b"other"
+        conn = LabConnection(ADDRESS, 8089, context=context)
+        with self.assertRaises(ssl.SSLCertVerificationError):
+            conn.connect()
+        context.wrap_socket.return_value.close.assert_called_once()
+
+    def setUp(self):
+        self.enterContext(patch.dict(os.environ, {
+            "SPLUNK_URL": "https://lab.invalid:8089", "SPLUNK_USERNAME": "tester",
+            "SPLUNK_PASSWORD": secrets.token_hex()
+        }, clear=True))
+        self.enterContext(patch("backend.splunk_client.lab_context"))
+        self.factory = self.enterContext(patch("backend.splunk_client.LabConnection"))
+        self.client = SplunkClient(lab=True)
+
+    def test_account_error_no_retry(self):
+        response = self.factory.return_value.getresponse.return_value
+        response.status = 500
+        response.read.return_value = b"password change required"
+        with self.assertRaisesRegex(SplunkError, "password change"):
+            self.client.event_counts()
+        self.factory.assert_called_once()
+
+    def test_oneshot(self):
+        first, second = MagicMock(), MagicMock()
+        first.status, second.status = 500, 200
+        first.read.return_value = b"export failed"
+        second.read.return_value = b'{"results":[{"index":"linux","count":"5"}]}'
+        self.factory.return_value.getresponse.side_effect = [first, second]
+        with patch("builtins.print"):
+            self.assertEqual(self.client.event_counts(history=True), {"linux": 5})
+        request = self.factory.return_value.request.call_args
+        self.assertEqual(request.args, ("POST", "/services/search/jobs"))
+        self.assertIn("earliest_time=-7d", request.kwargs["body"])
+        self.assertIn("exec_mode=oneshot", request.kwargs["body"])
+
+    def test_admin_request(self):
+        response = self.factory.return_value.getresponse.return_value
+        response.status = 500
+        response.read.return_value = (
+            b'{"messages":[{"type":"ERROR","text":"For security reasons, the admin '
+            b'on this account has requested that you change your password"}]}'
+        )
+        with self.assertRaisesRegex(SplunkError, "account password change requirement"):
+            self.client.event_counts()
+        self.factory.assert_called_once()
+
+    def test_unrelated_keywords(self):
+        response = self.factory.return_value.getresponse.return_value
+        response.status = 500
+        response.read.return_value = b"password service unavailable after network change"
+        with self.assertRaisesRegex(SplunkError, "Unclassified"):
+            self.client.event_counts()
+        self.factory.assert_called_once()

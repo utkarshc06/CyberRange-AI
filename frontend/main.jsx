@@ -1,0 +1,911 @@
+﻿import React, { useEffect, useState } from "react";
+import { createRoot } from "react-dom/client";
+import {
+  ShieldCheck,
+  LayoutDashboard,
+  Layers,
+  ScanLine,
+  Bot,
+  RefreshCw,
+  CalendarDays,
+  ChevronRight,
+  ArrowRight,
+  Activity,
+  TriangleAlert,
+  Search,
+  Radio,
+  LockKeyhole,
+  Network,
+  Terminal,
+  Monitor,
+  Globe,
+  Radar,
+  FlaskConical,
+  ArrowUpRight,
+  BookOpen,
+  Download,
+  Send,
+  ChevronLeft,
+  Clock,
+  Server,
+  Menu,
+  X,
+} from "lucide-react";
+import "./style.css";
+import { Pulse, Operations, Coverage, Settings } from "./operations.jsx";
+
+const pages = [
+  "Overview",
+  "Incidents",
+  "Detection rules",
+  "SOC Copilot",
+  "Infrastructure",
+  "MITRE ATT&CK",
+  "AI settings",
+];
+const icons = [LayoutDashboard, Layers, ScanLine, Bot, Network, Radar, Server];
+const tones = ["#59d6c1", "#ff886f", "#8aaeff", "#bea2ff"];
+const ruleIcons = [
+  LockKeyhole,
+  Network,
+  Terminal,
+  Monitor,
+  Globe,
+  Radar,
+  FlaskConical,
+];
+const criteria = [
+  "5 SSH password failures from one IP in 15 minutes",
+  "20 distinct TCP ports per source and target in 5 minutes",
+  "PowerShell with encoding or Base64 markers",
+  "5 failed Windows logins on one host in 5 minutes",
+  "5 login POST failures (401) per IP in 5 minutes",
+  "3 distinct discovery commands on one host in 5 minutes",
+  "Signature 1000001 · ICMP lab validation only",
+];
+const stamp = (t) =>
+  new Date(t * 1000).toISOString().slice(0, 19).replace("T", " ") + " UTC";
+const api = async (path, body) => {
+  const r = await fetch(path, {
+    cache: "no-store",
+    signal: AbortSignal.timeout(17000),
+    ...(body
+      ? {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(body),
+        }
+      : {}),
+  });
+  if (!r.ok)
+    throw Error(
+      r.status === 429
+        ? "Request limit reached. Retry in a minute."
+        : "Request failed (" + r.status + "). Try again.",
+    );
+  return r.json();
+};
+function Glyph({ icon: Icon, tone = 0 }) {
+  return (
+    <span
+      className="glyph"
+      style={{ color: tones[tone], background: tones[tone] + "15" }}
+    >
+      <Icon size={19} />
+    </span>
+  );
+}
+function Trend({ data }) {
+  const { items, start, end } = data;
+  const hours = (end - start) / 3600;
+  const n = hours === 24 ? 24 : hours / 24;
+  const bins = Array(n).fill(0);
+  items.forEach(
+    (x) =>
+      bins[
+        Math.min(n - 1, Math.floor(((x.triggered - start) * n) / (end - start)))
+      ]++,
+  );
+  const max = Math.max(4, Math.ceil(Math.max(...bins) / 4) * 4);
+  const [hover, set] = useState(null);
+  const label = (i) =>
+    stamp(start + ((end - start) * i) / n).slice(
+      hours === 24 ? 11 : 5,
+      hours === 24 ? 16 : 10,
+    );
+  return (
+    <section className="panel chart">
+      <div className="spread">
+        <h2>Incident activity</h2>
+        <span className="tiny">UTC · {hours === 24 ? "Hourly" : "Daily"}</span>
+      </div>
+      <div className="mt-4 flex gap-2 items-center text-xs">
+        <i className="dot" />
+        Incidents{" "}
+        <b className="ml-auto">
+          {hover === null ? "" : label(hover) + " · " + bins[hover]}
+        </b>
+      </div>
+      <div className="plot" onMouseLeave={() => set(null)}>
+        {[4, 3, 2, 1, 0].map((i) => (
+          <div key={i} style={{ bottom: i * 25 + "%" }} className="gridline">
+            <span>{(i * max) / 4}</span>
+          </div>
+        ))}
+        <div className="absolute inset-0 flex">
+          {bins.map((v, i) => (
+            <div key={i} className="column" onMouseEnter={() => set(i)}>
+              <div style={{ height: (v / max) * 100 + "%" }} />
+            </div>
+          ))}
+        </div>
+        {!items.length && (
+          <div className="emptyplot">No recorded incidents in this period</div>
+        )}
+        <div className="scale">
+          {Array.from({ length: 6 }, (_, i) => (
+            <span key={i}>{label(Math.round((n * i) / 5))}</span>
+          ))}
+        </div>
+      </div>
+    </section>
+  );
+}
+function Severity({ items }) {
+  const levels = ["Critical", "High", "Medium", "Low", "Unscored"],
+    colors = ["#ff7586", "#ffac70", "#f5d875", "#59d6c1", "#8393ad"];
+  let pct = 0;
+  const counts = levels.map(
+    (l) => items.filter((i) => (i.level || "Unscored") === l).length,
+  );
+  const stops = counts.map((v, i) => {
+    const a = pct;
+    pct += (v / (items.length || 1)) * 100;
+    return colors[i] + " " + a + "% " + pct + "%";
+  });
+  return (
+    <section className="panel">
+      <h2>Risk distribution</h2>
+      <div className="riskbody">
+        <div
+          className="risk-ring"
+          style={{
+            background: items.length
+              ? "conic-gradient(" + stops.join(",") + ")"
+              : "#263447",
+          }}
+        >
+          <div>
+            <strong>{items.length}</strong>
+            <span>Incidents</span>
+          </div>
+        </div>
+        <div className="legend">
+          {levels.map((l, i) => (
+            <div key={l}>
+              <i className="dot" style={{ background: colors[i] }} />
+              {l}
+              <b>{counts[i]}</b>
+            </div>
+          ))}
+        </div>
+      </div>
+    </section>
+  );
+}
+function Queue({ items, open, more }) {
+  const [q, query] = useState(""),
+    [level, filter] = useState("");
+  const rows = more
+    ? items.slice(0, 5)
+    : items.filter(
+        (x) =>
+          (!level || (x.level || "Unscored") === level) &&
+          ("#" + x.id + " " + x.rule).toLowerCase().includes(q.toLowerCase()),
+      );
+  return (
+    <section className="panel">
+      <div className="spread flex-wrap gap-3">
+        <h2>{more ? "Recent incidents" : "Incident queue"}</h2>
+        {more ? (
+          <button className="link" onClick={more}>
+            View all <ArrowRight />
+          </button>
+        ) : (
+          <div className="flex flex-wrap gap-2">
+            <label className="control">
+              <Search />
+              <input
+                placeholder="Search rule or ID"
+                value={q}
+                onChange={(e) => query(e.target.value)}
+              />
+            </label>
+            <select
+              aria-label="Risk"
+              value={level}
+              onChange={(e) => filter(e.target.value)}
+            >
+              <option value="">All levels</option>
+              {["Critical", "High", "Medium", "Low", "Unscored"].map((l) => (
+                <option key={l}>{l}</option>
+              ))}
+            </select>
+          </div>
+        )}
+      </div>
+      <div className="overflow-auto">
+        <table>
+          <thead>
+            <tr>
+              {[
+                "Incident",
+                "Detection",
+                "Risk",
+                "Origin",
+                "Last activity (UTC)",
+                "",
+              ].map((h) => (
+                <th key={h}>{h}</th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((x) => (
+              <tr key={x.id} onClick={() => open(x.id)}>
+                <td>
+                  <button className="link">#{x.id}</button>
+                </td>
+                <td>
+                  {x.rule}
+                  {x.authorized_lab && (
+                    <p className="good">Authorized lab validation</p>
+                  )}
+                </td>
+                <td className={x.level}>
+                  {x.level || "Unscored"} {x.score}
+                </td>
+                <td>{x.origin}</td>
+                <td>{stamp(x.triggered).slice(0, 19)}</td>
+                <td>
+                  <ChevronRight />
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {!rows.length && (
+        <div className="empty">
+          <Glyph icon={ShieldCheck} />
+          <h3>
+            {items.length
+              ? "No matching incidents"
+              : "No incidents in this period"}
+          </h3>
+          <p>
+            {items.length
+              ? "Adjust your filters."
+              : "Try a longer time range or check collection status."}
+          </p>
+        </div>
+      )}
+    </section>
+  );
+}
+function Rules({ rules }) {
+  return (
+    <section className="panel">
+      <h2>Reviewed detection catalog</h2>
+      <p className="mt-2">
+        Local rule definitions. Saved alert visibility depends on Splunk
+        permissions.
+      </p>
+      {rules.map((r, i) => (
+        <div className="row" key={r.report}>
+          <Glyph icon={ruleIcons[i]} tone={i % 4} />
+          <div>
+            <h3>{r.report}</h3>
+            <p>{criteria[i]}</p>
+          </div>
+          <span className="ml-auto tiny hidden lg:block">{r.alert}</span>
+        </div>
+      ))}
+    </section>
+  );
+}
+function Result({ data }) {
+  return (
+    <div className="result">
+      <span className="tag">
+        {!data.mode
+          ? "Request failed"
+          : data.mode === "ai-prioritized"
+            ? data.provider + " · AI prioritization"
+            : "Deterministic"}
+      </span>
+      <h3>{data.answer || data.summary}</h3>
+      <p>
+        {data.reason} {data.scope}
+      </p>
+      {data.confidence && (
+        <p>
+          Evidence confidence · {data.confidence.level} ·{" "}
+          {data.confidence.basis}
+        </p>
+      )}
+      {data.assets?.length > 0 && <p>Assets · {data.assets.join(", ")}</p>}
+      {data.indicators?.map((x) => (
+        <p key={x.source_ip}>
+          Observed source · {x.source_ip} ({x.observations})
+        </p>
+      ))}
+      {data.findings?.map((f) => (
+        <div className="finding" key={f.rule}>
+          <b>{f.rule}</b>
+          <p>{f.technical}</p>
+          {f.hypothesis && <p>Hypothesis · {f.hypothesis}</p>}
+          <p>Benign explanation · {f.false_positive}</p>
+          <p>Containment · {f.containment}</p>
+          <p>Remediation · {f.remediation}</p>
+          <Refs events={f.references} />
+        </div>
+      ))}
+      {data.recommendations?.map((x) => (
+        <p key={x}>→ {x}</p>
+      ))}
+      {data.incidents?.map((x) => (
+        <p key={x.incident_id}>
+          #{x.incident_id} · {x.rule} · {stamp(x.timestamp)}
+        </p>
+      ))}
+      {data.sources?.map((x) => (
+        <div key={x.ip}>
+          {x.ip} · {x.failures} failures
+          <Refs events={x.references} />
+        </div>
+      ))}
+      {Object.entries(data.factors || {}).map(([k, v]) => (
+        <p key={k}>
+          {k} +{v.points} · {v.reason}
+        </p>
+      ))}
+      <Refs events={data.events || data.references} />
+      {data.truncated && <p>Results limited to the latest records.</p>}
+    </div>
+  );
+}
+function Refs({ events }) {
+  return events?.length ? (
+    <details>
+      <summary>Evidence references ({events.length})</summary>
+      {events.map((e) => (
+        <p key={e.event_id}>
+          #{e.incident_id} · {stamp(e.timestamp)} · {e.kind} {e.event_id}
+        </p>
+      ))}
+    </details>
+  ) : null;
+}
+function Detail({ id, back, chat }) {
+  const [d, set] = useState(),
+    [result, show] = useState(),
+    [err, error] = useState(""),
+    [busy, wait] = useState(false);
+  const [page, turn] = useState(0),
+    [events, list] = useState([]);
+  const url = "/incidents/" + id;
+  useEffect(() => {
+    api(url + "/detail")
+      .then(set)
+      .catch((e) => error(e.message));
+  }, [id]);
+  useEffect(() => {
+    let active = true;
+    api(url + "/timeline?limit=20&offset=" + page * 20)
+      .then((x) => active && list(x))
+      .catch((e) => error(e.message));
+    return () => {
+      active = false;
+    };
+  }, [id, page]);
+  async function analyze() {
+    wait(true);
+    error("");
+    try {
+      show(await api(url + "/analysis", {}));
+    } catch (e) {
+      error(e.message);
+    } finally {
+      wait(false);
+    }
+  }
+  return (
+    <>
+      <button className="link" onClick={back}>
+        <ChevronLeft /> Back to queue
+      </button>
+      {err && <p role="alert">{err}</p>}
+      {d && (
+        <>
+          <section className="panel">
+            <div className="spread flex-wrap gap-3">
+              <h2>{d.incident.rule}</h2>
+              <span className="tag">{d.origin}</span>
+            </div>
+            <p className="my-3">
+              {stamp(d.incident.triggered)} · {d.risk.assessment}
+            </p>
+            <div className="flex flex-wrap gap-2">
+              <button className="primary" disabled={busy} onClick={analyze}>
+                <Bot />
+                {busy ? "Analyzing…" : "Analyze incident"}
+              </button>
+              <button className="control" onClick={chat}>
+                Ask Copilot
+              </button>
+              <a className="control" href={url + "/report"}>
+                <Download />
+                Report
+              </a>
+            </div>
+            {result && <Result data={result} />}
+          </section>
+          <section className="panel">
+            <h2>
+              Risk · {d.risk.level || "Unscored"} {d.risk.score}
+            </h2>
+            {Object.entries(d.risk.factors).map(([k, v]) => (
+              <div className="row" key={k}>
+                <b>+{v.points}</b>
+                {k} · {v.reason}
+              </div>
+            ))}
+            {d.risk.techniques.map((t) => (
+              <p key={t.id}>
+                {t.id} · {t.name}
+              </p>
+            ))}
+            {d.truncated && <p>Latest 1000 observations only</p>}
+          </section>
+          <section className="panel">
+            <h2>Evidence timeline</h2>
+            {d.indexed_copies && <p className="mt-3">{d.indexed_copies}</p>}
+            {events.map((e) => (
+              <div className="row" key={e.key || "trigger"}>
+                <Clock />
+                <div>
+                  <b>
+                    {e.kind} · {stamp(e.ts)}
+                  </b>
+                  <p>
+                    {[e.src, e.dst, e.host, e.user, e.port, e.key]
+                      .filter(Boolean)
+                      .join(" · ")}
+                  </p>
+                  {e.sysmon_event_id && (
+                    <p>
+                      Sysmon Event ID {e.sysmon_event_id} · Record{" "}
+                      {e.record_id || "unavailable"} · {e.sysmon_utc}
+                    </p>
+                  )}
+                  {e.authorized_lab && (
+                    <p className="good">Authorized lab validation</p>
+                  )}
+                  {e.inferred_link && (
+                    <p>
+                      Inferred relationship · shared{" "}
+                      {e.inferred_link.shared.join(", ")} ·{" "}
+                      {e.inferred_link.seconds}s
+                    </p>
+                  )}
+                </div>
+              </div>
+            ))}
+            <div className="spread mt-4">
+              <button
+                className="control"
+                disabled={!page}
+                onClick={() => turn(page - 1)}
+              >
+                Previous
+              </button>
+              Page {page + 1}
+              <button
+                className="control"
+                disabled={events.length < 20}
+                onClick={() => turn(page + 1)}
+              >
+                Next
+              </button>
+            </div>
+          </section>
+        </>
+      )}
+    </>
+  );
+}
+function Chat({ items, id, provider }) {
+  const [target, select] = useState(id || ""),
+    [text, edit] = useState(""),
+    [history, set] = useState([]),
+    [busy, wait] = useState(false);
+  async function ask(q) {
+    if (!q.trim() || busy) return;
+    wait(true);
+    edit("");
+    let data;
+    try {
+      data = await api("/copilot", {
+        question: q,
+        ...(target ? { incident_id: Number(target) } : {}),
+      });
+    } catch (e) {
+      data = { answer: e.message };
+    }
+    set((h) => [{ q, data, target }, ...h].slice(0, 20));
+    wait(false);
+  }
+  return (
+    <section className="panel">
+      <div className="spread flex-wrap gap-3">
+        <h2>Investigation assistant</h2>
+        <select
+          aria-label="Incident context"
+          value={target}
+          onChange={(e) => select(e.target.value)}
+        >
+          <option value="">All incidents</option>
+          {items.map((x) => (
+            <option key={x.id} value={x.id}>
+              #{x.id} · {x.rule}
+            </option>
+          ))}
+        </select>
+      </div>
+      <p className="my-4">
+        Read-only local evidence · {provider.provider || "Deterministic mode"} ·{" "}
+        {provider.external
+          ? "Sanitized aggregates may be sent to Gemini"
+          : "No external provider configured"}
+      </p>
+      <form
+        className="flex gap-2"
+        onSubmit={(e) => {
+          e.preventDefault();
+          ask(text);
+        }}
+      >
+        <input
+          className="control grow min-w-0"
+          maxLength={500}
+          placeholder="Ask about an incident or today's activity"
+          value={text}
+          onChange={(e) => edit(e.target.value)}
+        />
+        <button
+          disabled={busy || !text.trim()}
+          className="primary"
+          aria-label="Send"
+        >
+          <Send />
+        </button>
+      </form>
+      <div className="flex flex-wrap gap-2 mt-4">
+        {(target
+          ? [
+              "Why this risk score?",
+              "Show related events",
+              "Explain PowerShell",
+              "What next?",
+              "Generate a summary",
+            ]
+          : ["What happened today?", "Which source IPs have repeated failures?"]
+        ).map((q) => (
+          <button
+            className="control"
+            key={q}
+            disabled={busy}
+            onClick={() => ask(q)}
+          >
+            {q}
+          </button>
+        ))}
+      </div>
+      {busy && <p className="mt-4">Reviewing evidence…</p>}
+      {history.map((x, i) => (
+        <div key={history.length - i} className="mt-6">
+          <b>
+            {x.target ? "#" + x.target + " · " : ""}
+            {x.q}
+          </b>
+          <Result data={x.data} />
+        </div>
+      ))}
+    </section>
+  );
+}
+function App() {
+  const [manual, update] = useState(0),
+    [page, nav] = useState(0),
+    [id, select] = useState(null),
+    [hours, range] = useState("24"),
+    [tick, refresh] = useState(0);
+  const [info, set] = useState(null),
+    [error, fail] = useState(""),
+    [loading, busy] = useState(false),
+    [mobile, menu] = useState(false);
+  useEffect(() => {
+    let active = true;
+    busy(true);
+    Promise.all(
+      ["/dashboard?hours=" + hours, "/health", "/rules", "/ai/status"].map(
+        (url) => api(url),
+      ),
+    )
+      .then(([data, health, rules, provider]) => {
+        if (active) {
+          set({ data, health, rules, provider });
+          fail("");
+        }
+      })
+      .catch((e) => {
+        if (active) fail(e.message);
+      })
+      .finally(() => {
+        if (active) busy(false);
+      });
+    const timer = setTimeout(() => refresh((t) => t + 1), 60000);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [hours, tick]);
+  function go(i, target = null) {
+    nav(i);
+    select(target);
+    menu(false);
+    window.scrollTo(0, 0);
+  }
+  const { data, health, rules, provider } = info || {},
+    items = data?.items || [];
+  const title = page === 1 && id ? "Incident #" + id : pages[page];
+  const demo = health?.mode === "demo" || location.port === "8766";
+  const online = health?.status === "ok" && !error;
+  const metrics = [
+    ["Total incidents", items.length, Layers],
+    [
+      "High & critical",
+      items.filter((x) => x.score >= 50).length,
+      TriangleAlert,
+    ],
+    [
+      "Direct incidents",
+      items.filter((x) => x.origin === "direct").length,
+      Activity,
+    ],
+    ["Fired alerts", items.filter((x) => x.origin === "fired").length, Radio],
+  ];
+  return (
+    <div>
+      <aside className={mobile ? "visibleNav" : ""}>
+        <div className="brand">
+          <div className="logo">
+            <ShieldCheck />
+          </div>
+          CyberRange <em>AI</em>
+          <button className="mobile ml-auto" onClick={() => menu(false)}>
+            <X />
+          </button>
+        </div>
+        <div className="caption">WORKSPACE</div>
+        {pages.map((name, i) => {
+          const Icon = icons[i];
+          return (
+            <button
+              className={"nav " + (page === i ? "active" : "")}
+              key={name}
+              onClick={() => go(i)}
+            >
+              <Icon />
+              {name}
+            </button>
+          );
+        })}
+        <div className="mt-auto">
+          <div className="statusbox">
+            <div className="flex items-center gap-2">
+              <Server /> Collection
+            </div>
+            <p>
+              Fired alerts{" "}
+              <span className={online ? "good" : ""}>
+                {demo
+                  ? "Demo"
+                  : error
+                    ? "Unknown"
+                    : health?.status === "ok"
+                      ? "Online"
+                      : "Check"}
+              </span>
+            </p>
+            <p>
+              Direct search{" "}
+              <span>
+                {demo
+                  ? "Demo"
+                  : error
+                    ? "Unknown"
+                    : health?.direct?.error
+                      ? "Check"
+                      : health?.direct
+                        ? "Enabled"
+                        : "Off"}
+              </span>
+            </p>
+          </div>
+          <a className="nav" href="/docs" target="_blank" rel="noreferrer">
+            <BookOpen />
+            API docs
+            <ArrowUpRight className="ml-auto" />
+          </a>
+        </div>
+      </aside>
+      <main>
+        <header className="spread">
+          <div className="flex gap-3 items-center">
+            <button
+              className="mobile"
+              aria-label="Navigation"
+              onClick={() => menu(true)}
+            >
+              <Menu />
+            </button>
+            <span className="hidden sm:inline">Security operations</span>
+            <ChevronRight className="hidden sm:inline" />
+            <b>{pages[page]}</b>
+          </div>
+          <div className="flex gap-2 items-center">
+            <i className={"dot " + (online ? "" : "offline")} />
+            {demo
+              ? "DEMO · Synthetic"
+              : online
+                ? "Splunk connected"
+                : "Check connection"}
+            <span className="avatar">SOC</span>
+          </div>
+        </header>
+        <article>
+          <div className="spread flex-wrap gap-4">
+            <div>
+              <h1>{page === 0 ? "Security overview" : title}</h1>
+              <p className="mt-1">
+                {page === 0
+                  ? "Monitor detections and investigate activity across your lab."
+                  : page === 3
+                    ? "Explore recorded evidence with guided questions."
+                    : "CyberRange AI · Local workspace"}
+              </p>
+            </div>
+            <div className="flex gap-2">
+              {(page < 2 || page === 5) && !id && (
+                <label className="control">
+                  <CalendarDays />
+                  <select
+                    aria-label="Time range"
+                    value={hours}
+                    onChange={(e) => {
+                      range(e.target.value);
+                      set(null);
+                    }}
+                  >
+                    <option value="24">Last 24 hours</option>
+                    <option value="168">Last 7 days</option>
+                    <option value="720">Last 30 days</option>
+                  </select>
+                </label>
+              )}
+              <button
+                className="control"
+                disabled={loading}
+                onClick={() => {
+                  refresh((t) => t + 1);
+                  update((t) => t + 1);
+                }}
+              >
+                <RefreshCw className={loading ? "animate-spin" : ""} />
+                Refresh
+              </button>
+            </div>
+          </div>
+          {error && (
+            <p role="alert">
+              {error} {info ? "Showing previous snapshot." : ""}
+            </p>
+          )}
+          {!info && !error && <p>Loading local evidence…</p>}
+          {info && (
+            <>
+              {demo && (
+                <div className="demo-note">
+                  DEMO MODE · Synthetic evidence only · No live collection or AI
+                  traffic
+                </div>
+              )}
+              {!demo && health.status !== "ok" && (
+                <p role="alert">Alert collection · {health.status}</p>
+              )}
+              {health.direct?.error && (
+                <p role="alert">Direct search · {health.direct.error}</p>
+              )}
+              {health.direct?.at_cap && (
+                <p role="alert">
+                  Search reached the row limit. Coverage may be incomplete.
+                </p>
+              )}
+              {data.truncated && (
+                <p>Showing the latest 100 incidents in the selected range.</p>
+              )}
+              {page === 0 && (
+                <>
+                  <div className="metrics grid grid-cols-2 xl:grid-cols-4 gap-4">
+                    {metrics.map(([title, num, Icon], i) => (
+                      <section key={title} className="panel metric">
+                        <div>
+                          <p>{title}</p>
+                          <strong>{num}</strong>
+                        </div>
+                        <Glyph icon={Icon} tone={i} />
+                      </section>
+                    ))}
+                  </div>
+                  <Pulse health={health} open={() => go(4)} />
+                  <div className="graphs">
+                    <Trend data={data} />
+                    <Severity items={items} />
+                  </div>
+                  <Queue
+                    items={items}
+                    open={(n) => go(1, n)}
+                    more={() => go(1)}
+                  />
+                </>
+              )}
+              {page === 1 &&
+                (id ? (
+                  <Detail
+                    key={id + "-" + manual}
+                    id={id}
+                    back={() => go(1)}
+                    chat={() => go(3, id)}
+                  />
+                ) : (
+                  <Queue items={items} open={(n) => go(1, n)} />
+                ))}
+              {page === 2 && <Rules rules={rules} />}
+              {page === 3 && <Chat items={items} id={id} provider={provider} />}
+              {page === 4 && (
+                <>
+                  <Pulse
+                    health={health}
+                    open={() =>
+                      document.querySelector(".diagnostic")?.scrollIntoView()
+                    }
+                  />
+                  <Operations health={health} />
+                </>
+              )}
+              {page === 5 && <Coverage data={data} />}
+              {page === 6 && <Settings provider={provider} />}
+              <footer className="spread flex-wrap gap-2">
+                <span>Local SQLite · Read only</span>
+                <span>Snapshot {stamp(data.end)}</span>
+              </footer>
+            </>
+          )}
+        </article>
+      </main>
+    </div>
+  );
+}
+createRoot(document.getElementById("root")).render(<App />);
