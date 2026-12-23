@@ -325,3 +325,5 @@ Local qwen3:4b validation used a genuine SOC-006 snapshot. The initial request f
 ### Phase 8.3 | Local security
 
 Run the supplied loopback launcher only. The API rejects cross-origin browser requests, nonlocal peers and unexpected hosts. Interactive API documentation is disabled. The process accepts 600 requests per minute, with a separate 30-per-minute investigation limit. Only POST /copilot takes a body (JSON, 8 KiB maximum). The launcher limits concurrent connections and disables access logs. Other processes on the same machine remain in the trust boundary.
+
+The model adapter reconstructs the outbound packet from approved guide entries and bounded integers. Strict local validation rejects duplicate JSON keys, fabricated citations, new recommendations and invalid finding selections. Providers cannot change risk, ATT&CK, references or response text.
