@@ -17,6 +17,13 @@ def telemetry(counts, basis):
                 per_second=round(total/900, 3), basis=basis, seconds=900)
 
 
+def record_sample(state, counts, basis, now):
+    sample = telemetry(counts, basis)
+    state["telemetry"] = dict(**sample, last_success=now)
+    point = dict(ts=now, total=sample["total"], counts=sample["counts"])
+    state["history"] = [*state.get("history", [])[-23:], point]
+
+
 def failure(exc):
     if not isinstance(exc, SplunkError):
         return "SQLite error"
@@ -61,8 +68,7 @@ async def collect(store, source, interval, direct, window, state, stop):
             if not info.get("error") and not stop.is_set():
                 try:
                     counts = await asyncio.to_thread(source.telemetry_counts)
-                    state["telemetry"] = dict(**telemetry(counts, source.count_basis),
-                                              last_success=int(time.time()))
+                    record_sample(state, counts, source.count_basis, int(time.time()))
                 except SplunkError as exc:
                     state.setdefault("telemetry", {})["error"] = failure(exc)
             due = time.monotonic()+300

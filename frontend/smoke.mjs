@@ -32,6 +32,11 @@ try {
   }
   await click("Infrastructure");
   await page.getByText("Lab topology").waitFor();
+  await page.getByText("Collection diagnostics").waitFor();
+  if (process.argv[3]!=="demo") {
+    await page.getByLabel("Trend source").selectOption("linux");
+    await page.getByText(/Two successful counts/).waitFor();
+  }
   await click("MITRE ATT&CK");
   await page.getByText("T1110.001").waitFor();
   await click("AI settings");

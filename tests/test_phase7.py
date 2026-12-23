@@ -97,6 +97,16 @@ class CollectionTests(unittest.IsolatedAsyncioTestCase):
             self.source.evidence.assert_called_once()
             return state
 
+    def test_ingestion_history_is_bounded(self):
+        from backend.collection import record_sample
+        state = {}
+        for n in range(30):
+            record_sample(state, {"linux":n}, "index_time", 1000+n*300)
+        self.assertEqual(len(state["history"]),24)
+        self.assertEqual(state["history"][0]["total"],6)
+        self.assertEqual(state["history"][-1]["ts"],state["telemetry"]["last_success"])
+        self.assertIsNone(state["history"][-1]["counts"]["main"])
+
     async def test_diagnostics(self):
         self.source.evidence.return_value = rows()
         self.source.telemetry_counts.return_value = {"main":900}

@@ -11,10 +11,10 @@ import {
 } from "lucide-react";
 
 const sources = [
-  ["main", "Windows Sysmon", Monitor],
-  ["linux", "Linux logs", Server],
+  ["main", "Windows / Sysmon", Monitor],
+  ["linux", "Linux authentication", Server],
   ["suricata", "Suricata", Radio],
-  ["web_security", "Nginx", Globe],
+  ["web_security", "Juice Shop / Nginx", Globe],
 ];
 const num = (v) => (v == null ? "—" : v.toLocaleString());
 const date = (t) =>
@@ -49,6 +49,8 @@ export function Pulse({ health, open }) {
           <div key={label}>
             <p>{label}</p>
             <b>{num(value)}</b>
+            {label!=="Total" && label!=="Events / second" && value!=null &&
+              <progress aria-label={label+" share"} max={Math.max(1,t.total)} value={value}/>}
           </div>
         ))}
       </div>
@@ -80,13 +82,54 @@ function Rows({ values }) {
     </div>
   ));
 }
-export function Operations({ health }) {
+export function firedRecent(health) {
+  const age=Date.now()-Date.parse(health?.last_success);
+  return health?.status==="ok" && age>=0 && age<180000;
+}
+function IngestionTrend({history=[]}) {
+  const [source,pick]=React.useState("total");
+  const values=history.map(x=>source==="total"?x.total:x.counts[source]);
+  const peak=Math.max(1,...values.filter(x=>x!=null));
+  return <section className="panel">
+    <div className="spread gap-3 flex-wrap">
+      <h2>Ingestion trend</h2>
+      <select aria-label="Trend source" value={source} onChange={e=>pick(e.target.value)}>
+        <option value="total">All indexes</option>
+        {sources.map(([key,label])=><option key={key} value={key}>{label}</option>)}
+      </select>
+    </div>
+    <p className="mt-2">Last 24 successful polls this session · overlapping 15-minute counts · UTC</p>
+    {history.length<2 ? <p className="empty">Two successful counts are needed to show a trend.</p> :
+      <>
+        <div className="samplebars">{history.map((x,i)=>
+          <div key={x.ts} title={date(x.ts)+" · "+num(values[i])}>
+            {values[i]==null ? "—" : <i style={{height:(values[i]/peak*100)+"%"}}/>}
+          </div>)}</div>
+        <div className="spread tiny"><span>{date(history[0].ts).slice(11,19)}</span>
+        <span>Latest {num(values.at(-1))}</span><span>{date(history.at(-1).ts).slice(11,19)}</span></div>
+        <details><summary>Poll times and values</summary>{history.map((x,i)=>
+          <div key={x.ts} className="spread"><p>{date(x.ts)}</p><b>{num(values[i])}</b></div>)}</details>
+      </>}
+  </section>
+}
+export function Operations({ health, provider }) {
   const d = health.direct || {},
     t = health.telemetry || {},
     demo = health.mode === "demo";
   return (
     <>
       <section className="panel">
+        <h2>Service checks</h2>
+        <Rows values={{
+          "Splunk fired-alert API":demo?"Demo · disabled":firedRecent(health)?"Verified at last poll":health.status==="ok"?"Stale result":"Unverified",
+          "Direct export":demo?"Demo · disabled":!health.direct?"Disabled":d.error?"Failed":!d.last_success?"Pending":stale(d.last_success)?"Stale result":"Verified at last collection",
+          "Sysmon discovery rows":demo?"Simulated":d.native_rows==null?"Unknown":num(d.native_rows)+" at last export",
+        }}/>
+        <ProviderState provider={provider}/>
+        <p>Model availability is checked in AI settings. Source services require separate verification.</p>
+      </section>
+      {!demo && <IngestionTrend history={health.history}/>}
+      <section className="panel" id="collection">
         <h2>Collection diagnostics</h2>
         <div className="grid md:grid-cols-2 gap-x-10">
           <Rows
@@ -168,10 +211,12 @@ export function Operations({ health }) {
                           : "No recent row"}
                 </p>
                 <p>{num(d.candidates_by_index?.[key])} candidates</p>
+                {key==="main" && <p>{num(d.unique_native)} unique native discovery events</p>}
+                <p>Median delay (s) · {num(delay?.median_seconds)}</p>
                 {delay && !demo && d.candidates_by_index?.[key] > 0 && (
                   <details>
                     <summary>Timing sample</summary>
-                    <p>Median (s) {num(delay.median_seconds)}</p>
+                    <p>Maximum (s) {num(delay.max_seconds)}</p>
                     <p>Nonnegative {num(delay.samples)}</p>
                     <p>Negative under 1 s {num(delay.negative_subsecond)}</p>
                     <p>Negative 1 s or more {num(delay.negative_at_least_second)}</p>
@@ -191,7 +236,7 @@ export function Operations({ health }) {
             <p>
               {demo
                 ? "Synthetic"
-                : health.status === "ok"
+                : firedRecent(health)
                   ? "Fired API verified at last poll"
                   : "API unverified"}
             </p>

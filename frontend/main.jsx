@@ -25,7 +25,7 @@ import {
   X,
 } from "lucide-react";
 import "./style.css";
-import { Pulse, Operations, Coverage, Settings, ProviderState } from "./operations.jsx";
+import { Pulse, Operations, Coverage, Settings, ProviderState, firedRecent } from "./operations.jsx";
 
 const pages = [
   "Overview",
@@ -735,7 +735,7 @@ function App() {
   }
   const title = page === 1 && id ? "Incident #" + id : pages[page];
   const demo = health?.mode === "demo" || location.port === "8766";
-  const online = health?.status === "ok" && !error;
+  const online = firedRecent(health) && !error;
   const metrics = [
     ["Total incidents", items.length, Layers],
     [
@@ -788,7 +788,7 @@ function App() {
                   ? "Demo"
                   : error
                     ? "Unknown"
-                    : health?.status === "ok"
+                    : online
                       ? "Online"
                       : "Check"}
               </span>
@@ -829,7 +829,7 @@ function App() {
             {demo
               ? "DEMO · Synthetic"
               : online
-                ? "Splunk connected"
+                ? "Splunk API verified"
                 : "Check connection"}
             <span className="avatar">SOC</span>
           </div>
@@ -950,10 +950,10 @@ function App() {
                   <Pulse
                     health={health}
                     open={() =>
-                      document.querySelector(".diagnostic")?.scrollIntoView()
+                      document.querySelector("#collection")?.scrollIntoView()
                     }
                   />
-                  <Operations health={health} />
+                  <Operations health={health} provider={provider} />
                 </>
               )}
               {page === 5 && <Coverage data={data} open={id=>go(1,id)} />}
