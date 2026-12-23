@@ -138,7 +138,7 @@ Default mode is deterministic, with no model or outbound AI traffic. Set process
 
 The provider remains off by default. Setting SOC_PROVIDER to ollama selects qwen3:4b when SOC_MODEL is unset. Requests go to http://127.0.0.1:11434/api/chat with streaming disabled. For qwen3:4b the adapter disables thinking to keep the structured selection within the output budget. Incomplete responses and invalid selections fall back to local deterministic analysis. A failed selection is cached for 30 seconds.
 
-For [local Ollama](https://docs.ollama.com/api/chat), install a local model supporting structured JSON. Start Ollama on its default loopback interface with cloud features disabled (OLLAMA_NO_CLOUD=1 on the Ollama server). Use the installed local tag. The backend trusts the local daemon to run locally.
+For [local Ollama](https://docs.ollama.com/api/chat), install a local model supporting structured JSON. Start Ollama on its default loopback interface with cloud features disabled (OLLAMA_NO_CLOUD=1 on the Ollama server). Use the installed local tag. Before launching the dashboard, optionally run `.\.venv\Scripts\python.exe -m backend.check_ollama` to warm qwen3:4b and validate a synthetic selection. This explicit check allows 60 seconds for model loading and inference. It uses no database, Splunk connection or external provider. The backend trusts the local daemon to run locally.
 
 ```powershell
 $env:SOC_PROVIDER = 'ollama'

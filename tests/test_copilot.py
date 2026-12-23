@@ -122,6 +122,16 @@ class CopilotTests(unittest.IsolatedAsyncioTestCase):
             os.environ["SOC_MODEL"] = "../path"
             self.assertIsNone(configured()[0])
 
+    async def test_ollama_check(self):
+        from backend.check_ollama import check
+        with patch.object(Ollama, "select", new_callable=AsyncMock) as select:
+            select.return_value = dict(order=[2, 1], focus=2, check=0)
+            await check()
+            self.assertEqual(select.await_args.kwargs, {"timeout": 60})
+            select.return_value = dict(order=[2, 1], focus=3, check=0)
+            with self.assertRaises(ValueError):
+                await check()
+
     def test_ollama_default(self):
         with patch.dict(os.environ, SOC_PROVIDER="ollama", clear=True):
             provider, status = configured()
