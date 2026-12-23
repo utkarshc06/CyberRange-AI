@@ -351,3 +351,7 @@ Detection rules lists the seven reviewed thresholds, source requirements, base s
 Infrastructure separates the last successful API call from inferred index activity. Source services remain unverified. Up to 24 successful rolling ingestion totals are kept in memory for the current process, with gaps visible in the poll timestamps. The overlapping windows must not be summed. No queries run on dashboard refresh. Demo has no live history.
 
 The overview uses the latest 100 incidents in the selected range. Activity bins use each incident’s latest event, not log volume. Use the arrow keys on the chart to inspect bins. Rule counts require direct evidence. SOC_SCREENSHOT=1 during browser smoke saves only isolated demo screenshots under frontend/screenshots/.
+
+### Phase 8.5 | Operational validation
+
+The reviewed Sysmon XML export now checks Event ID 1, the exact Image basename and the exact CommandLine field for SOC-003. It discards the temporary command field before export. Only the existing process name, flag and allowlisted fields reach the collector. Parent fields cannot satisfy the rule. Other source handling, the 15-minute window, 300-row cap, fingerprints and detection thresholds are unchanged. Restart the collector to load a newly reviewed query.

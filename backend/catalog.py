@@ -12,7 +12,7 @@ REVIEW = {
         "TCP observations alone do not establish a scan. The export cap may hide ports.",
         "service_scan", ("service_scan",)),
     3: ("Windows Sysmon", "1 PowerShell or pwsh process with an encoding or Base64 marker",
-        "Unverified", "XML extraction gap. Requires EventCode, Image and CommandLine fields.",
+        "Unverified", "XML requires Event ID 1 and exact Image and CommandLine fields. Encoding markers alone do not establish intent.",
         "powershell", ("powershell",)),
     4: ("Windows Security", "5 failed logins (4625) per host in 5 min", "Partial",
         "Forwarder fallback can merge hosts. Guessing requires stronger actor evidence.",

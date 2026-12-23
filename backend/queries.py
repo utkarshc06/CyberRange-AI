@@ -13,9 +13,12 @@ SYSMON_EVIDENCE = r'''search ((index=main (EventCode=1 OR EventCode=4624 OR Even
 | rex field=_raw "(?i)<Computer>(?<soc_host>[^<]+)</Computer>"
 | rex field=_raw "(?i)<Data\s+Name=['\x22]Image['\x22][^>]*>(?<soc_image>[^<]+)"
 | rex field=_raw "(?i)<Data\s+Name=['\x22]UtcTime['\x22][^>]*>(?<soc_utc>[0-9 .:-]+)"
+| rex field=_raw "(?i)<Data\s+Name=['\x22]CommandLine['\x22][^>]*>(?<ps_xml_line>[^<]+)"
 | eval soc_xml=if(index="main" AND sourcetype="XmlWinEventLog:Microsoft-Windows-Sysmon/Operational",1,0), soc_proc=lower(replace(trim(soc_image),"^.*[\\\\/]",""))
 | eval discovery=if(soc_xml=1 AND soc_event=1 AND in(soc_proc,"hostname.exe","whoami.exe","systeminfo.exe","ipconfig.exe","net.exe","tasklist.exe"),1,0)
-| eval proc=if(discovery=1,soc_proc,proc), EventCode=if(discovery=1,1,EventCode), Computer=if(discovery=1,coalesce(soc_host,Computer,host),Computer)
+| eval xml_ps=if(soc_xml=1 AND soc_event=1 AND in(soc_proc,"powershell.exe","pwsh.exe") AND match(ps_xml_line,"(?i)(EncodedCommand|(^|\s)-enc(\s|$)|FromBase64String)"),1,0)
+| fields - ps_xml_line
+| eval ps_flag=if(soc_xml=1,xml_ps,ps_flag), proc=if(discovery=1 OR xml_ps=1,soc_proc,proc), EventCode=if(discovery=1 OR xml_ps=1,1,EventCode), Computer=if(discovery=1 OR xml_ps=1,coalesce(soc_host,Computer,host),Computer)
 | where (index="main" AND (EventCode=4624 OR EventCode=4625 OR (EventCode=1 AND ((discovery=1 OR (soc_xml=0 AND in(proc,"systeminfo.exe","hostname.exe","whoami.exe","ipconfig.exe","net.exe","tasklist.exe"))) OR (in(proc,"powershell.exe","pwsh.exe") AND ps_flag=1))))) OR (index="linux" AND isnotnull(auth)) OR (index="suricata" AND ((proto="TCP" AND isnotnull(dest_port)) OR sig=1000001)) OR (index="web_security" AND isnotnull(client))
 | head 300
 | eval epoch=_time+0, indexed_epoch=_indextime+0, event_id=md5(index.": "._cd.": "._raw)
