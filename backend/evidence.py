@@ -4,7 +4,7 @@ import json
 import sqlite3
 import time
 
-from .intelligence import RULES, ALERTS, assess, detect, detect_events, normalize, relationship, native_identity, partition_events
+from .intelligence import RULES, ALERTS, assess, detect_events, normalize, relationship, native_identity, partition_events
 from .splunk_client import SplunkError
 from .queries import INDEXES
 
@@ -18,6 +18,10 @@ def migrate(db):
         key TEXT PRIMARY KEY REFERENCES evidence(key))""")
     db.execute("CREATE INDEX IF NOT EXISTS timeline ON evidence(incident,ts,key)")
     db.execute("CREATE INDEX IF NOT EXISTS by_time ON evidence(ts)")
+    db.execute("""CREATE INDEX IF NOT EXISTS sysmon_native ON evidence(
+        json_extract(observation,'$.host'), json_extract(observation,'$.record_id'),
+        json_extract(observation,'$.sysmon_utc'), json_extract(observation,'$.kind'), ts, key)
+        WHERE rule=6""")
     db.execute("CREATE TABLE IF NOT EXISTS scans(id INTEGER PRIMARY KEY, started INTEGER)")
 
 
@@ -33,21 +37,19 @@ def scan(path, source, window=300, *, cache=None):
             raise SplunkError("Direct search cooldown active")
     rows = source.evidence()
     try:
-        if cache is None:
-            hits, logins = detect(rows)
-        else:
-            # Retain only normalized fields inside the current event-time window.
-            recent = {k: e for k, e in cache.items() if now-900 <= e["ts"] <= now}
-            for row in rows:
-                event = normalize(row)
-                if event:
-                    recent[event["key"]] = event
-            hits, logins = detect_events(recent.values())
+        recent = {k: e for k, e in (cache or {}).items() if now-900 <= e["ts"] <= now}
+        for row in rows:
+            event = normalize(row)
+            if event:
+                recent[event["key"]] = event
+        hits, logins = detect_events(recent.values())
+        if cache is not None:
             cache.clear()
             cache.update(recent)
     except (ValueError, KeyError, TypeError, OverflowError):
         raise SplunkError("Invalid evidence fields") from None
-    created, added = persist(path, hits, logins, window)
+    candidates = [e for e in recent.values() if native_identity(e)]
+    created, added = _persist(path, hits, logins, window, candidates)
     return dict(rows=len(rows), at_cap=len(rows)==300, matches=len(hits),
                 candidates_by_index={k: sum(r["index"]==k for r in rows) for k in INDEXES},
                 unique_candidates=len({r["event_id"] for r in rows}),
@@ -60,14 +62,68 @@ def reviewed_identity(incident, rule, event):
         return incident, *identity
 
 
+def stored_execution(db, identity):
+    return db.execute("""SELECT incident, observation,
+            EXISTS(SELECT 1 FROM lab_validation WHERE key=evidence.key)
+            FROM evidence WHERE rule=6 AND json_extract(observation,'$.host')=?
+            AND json_extract(observation,'$.record_id')=?
+            AND json_extract(observation,'$.sysmon_utc')=?
+            AND json_extract(observation,'$.kind')=?
+            AND json_extract(observation,'$.source')='main'
+            AND json_extract(observation,'$.sysmon_event_id')=1
+            ORDER BY ts,key LIMIT 1""", identity).fetchone()
+
+
+def restore_native(db, hits, candidates):
+    """Anchor replays to stored executions even after the collector restarts."""
+    discovery = {e["key"]: e for rule, group in hits if rule == 6 for e in group}
+    discovery.update((e["key"], e) for e in candidates)
+    added = 0
+    originals = {}
+    for key, event in list(discovery.items()):
+        identity = native_identity(event)
+        if not identity:
+            continue
+        prior = stored_execution(db, identity)
+        if not prior:
+            continue
+        incident, data, lab = prior
+        original = json.loads(data)
+        originals[original["key"]] = original
+        del discovery[key]
+        if key == original["key"]:
+            continue
+        inserted = db.execute("""INSERT INTO evidence VALUES(?,?,6,?,?,NULL)
+            ON CONFLICT(key) DO NOTHING""", (key, incident, event["ts"], json.dumps(event)))
+        if inserted.rowcount:
+            added += 1
+            if lab:
+                db.execute("INSERT INTO lab_validation(key) VALUES(?)", (key,))
+    if originals:
+        # Re-evaluate mixed groups using stored times. Copies alone cannot fire.
+        groups, _ = detect_events([*originals.values(), *discovery.values()])
+        hits[:] = [(rule, group) for rule, group in hits if rule != 6]
+        hits.extend((rule, group) for rule, group in groups
+                    if any(e["key"] not in originals for e in group))
+    return added
+
+
 def persist(path, hits, logins, window):
-    if not hits and not logins:
+    return _persist(path, list(hits), logins, window, ())
+
+
+def _persist(path, hits, logins, window, candidates):
+    """Update the scan-local hit list so telemetry excludes replay-only groups."""
+    if not hits and not logins and not candidates:
         return 0, 0
     created = added = 0
-    times = [e["ts"] for _, group in hits for e in group] + [e["ts"] for e in logins]
     with closing(sqlite3.connect(path)) as db, db:
         db.execute("PRAGMA foreign_keys=ON")
         db.execute("BEGIN IMMEDIATE")
+        added = restore_native(db, hits, candidates)
+        if not hits and not logins:
+            return 0, added
+        times = [e["ts"] for _, group in hits for e in group] + [e["ts"] for e in logins]
         recent = {}
         reviewed = set()
         for incident, rule, data, lab in db.execute("""SELECT incident,rule,observation,
@@ -75,6 +131,11 @@ def persist(path, hits, logins, window):
                 WHERE ts BETWEEN ? AND ? ORDER BY ts DESC,key LIMIT 5000""",
                 (min(times)-max(window, 300), max(times)+max(window, 300))):
             previous = json.loads(data)
+            # A late indexed copy must not bridge unrelated correlation windows.
+            if rule == 6 and (native := native_identity(previous)):
+                prior = stored_execution(db, native)
+                if prior and json.loads(prior[1])["key"] != previous["key"]:
+                    continue
             recent.setdefault(incident, []).append((rule, previous))
             if lab and (identity := reviewed_identity(incident, rule, previous)):
                 reviewed.add(identity)
@@ -125,7 +186,8 @@ def persist(path, hits, logins, window):
                     if reviewed_identity(incident, rule, event) in reviewed:
                         db.execute("INSERT INTO lab_validation(key) VALUES(?)", (event["key"],))
                     added += 1
-                    recent.setdefault(incident, []).append((rule, event))
+                    if rule != 6 or event in group:
+                        recent.setdefault(incident, []).append((rule, event))
             db.execute("UPDATE incidents SET triggered=max(triggered,?) WHERE id=?",
                        (group[-1]["ts"], incident))
 

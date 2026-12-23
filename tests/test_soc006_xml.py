@@ -9,7 +9,7 @@ from unittest.mock import Mock
 
 from backend.analysis import facts
 from backend.api import Store
-from backend.evidence import investigation, persist
+from backend.evidence import investigation, persist, scan
 from backend.intelligence import detect, normalize
 from backend.lab_review import mark_discovery
 from backend.queries import SYSMON_EVIDENCE
@@ -118,6 +118,40 @@ class XmlDiscovery(unittest.TestCase):
         self.assertEqual(result["findings"][0]["count"], 3)
         self.assertEqual(packet[0]["count"], 3)
         self.assertEqual(packet[0]["span_seconds"], 2)
+
+    def test_restart_replay_and_isolated_copy(self):
+        path = Path(self.enterContext(TemporaryDirectory()))/"temp.db"
+        store = Store(path)
+        persist(path, *detect(self.sample), 300)
+        item = store.read()[0]
+        ids = [(e["record_id"], e["kind"], e["sysmon_utc"]) for e in map(normalize, self.sample)]
+        mark_discovery(path, item["id"], "lab", ids)
+        Store(path)
+        source = Mock()
+        source.evidence.return_value = [dict(self.sample[0], epoch=self.sample[0]["epoch"]+900,
+                                             event_id="f"*32)]
+        stats = scan(path, source)
+        self.assertEqual((stats["matches"], stats["new_observations"]), (0, 1))
+        copies = [dict(row, event_id=f"{i+50:032x}", epoch=row["epoch"]+900)
+                  for i, row in enumerate(self.sample)]
+        self.assertEqual(persist(path, *detect(copies), 300), (0, 3))
+        self.assertEqual(persist(path, *detect(copies), 300), (0, 0))
+        self.assertEqual(store.read(), [item])
+        data = investigation(path, item)
+        self.assertEqual(len(data["observed"]), 7)
+        self.assertTrue(all(e["authorized_lab"] for e in data["observed"]))
+
+    def test_old_execution_cannot_complete_new_group(self):
+        path = Path(self.enterContext(TemporaryDirectory()))/"temp.db"
+        store = Store(path)
+        persist(path, *detect(self.sample), 300)
+        late = [dict(row, event_id=f"{i+50:032x}", epoch=row["epoch"]+900)
+                for i, row in enumerate([self.sample[0], fixture(4,"net"), fixture(5,"tasklist")])]
+        self.assertEqual(persist(path, *detect(late), 300), (0, 1))
+        self.assertEqual(len(store.read()), 1)
+        fresh = dict(fixture(6, "ipconfig"), epoch=late[0]["epoch"]+6)
+        self.assertEqual(persist(path, *detect([*late, fresh]), 300), (1, 3))
+        self.assertEqual(len(store.read()), 2)
 
     def test_lab_attribution_is_exact_and_idempotent(self):
         path = Path(self.enterContext(TemporaryDirectory()))/"temp.db"
