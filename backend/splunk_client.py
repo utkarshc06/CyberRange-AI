@@ -8,7 +8,7 @@ import os
 import ssl
 from urllib.parse import urlencode, urlsplit
 
-from .lab_tls import LabConnection, lab_context
+from .lab_tls import ADDRESS, LabConnection, lab_context
 from .queries import EVENT_COUNTS, INDEXES, SYSMON_EVIDENCE, INGESTION, SYSMON_PROFILE
 
 
@@ -53,9 +53,11 @@ def _parse_counts(body):
 
 
 class SplunkClient:
-    def __init__(self, *, lab=False):
+    def __init__(self, *, lab=False, lab_password=None):
+        if lab_password is not None and (not lab or not lab_password):
+            raise SplunkError("Invalid lab authentication settings.")
         try:
-            url = urlsplit(required("SPLUNK_URL"))
+            url = urlsplit(f"https://{ADDRESS}:8089" if lab_password is not None else required("SPLUNK_URL"))
             if (url.scheme != "https" or not url.hostname or url.netloc.endswith(":")
                     or url.username is not None or url.path not in ("", "/")
                     or url.query or url.fragment or url.port == 0):
@@ -68,8 +70,8 @@ class SplunkClient:
         except ValueError:
             raise SplunkError("Check HTTPS SPLUNK_URL and positive timeout up to 300 seconds.") from None
 
-        user = required("SPLUNK_USERNAME")
-        password = required("SPLUNK_PASSWORD")
+        user = "cyberrange_api" if lab_password is not None else required("SPLUNK_USERNAME")
+        password = lab_password if lab_password is not None else required("SPLUNK_PASSWORD")
         if ":" in user:
             raise SplunkError("Invalid SPLUNK_USERNAME.")
         self._token = base64.b64encode(f"{user}:{password}".encode()).decode("ascii")
@@ -79,10 +81,15 @@ class SplunkClient:
         except (OSError, ValueError):
             raise SplunkError("Cannot load TLS trust store. Check SPLUNK_CA_FILE.") from None
 
+    @staticmethod
+    def _request(search, earliest, latest="now"):
+        params = dict(search=search, earliest_time=earliest, latest_time=latest, output_mode="json")
+        if search != EVENT_COUNTS:
+            params["max_time"] = 20
+        return params
+
     def event_counts(self, *, history=False):
-        """Return visible counts over the past 15 minutes."""
-        params = dict(search=EVENT_COUNTS, earliest_time="-7d" if history else "-15m",
-                      latest_time="now", output_mode="json")
+        params = self._request(EVENT_COUNTS, "-7d" if history else "-15m")
         try:
             return self._post(params)
         except _ExportFailure as exc:
@@ -92,18 +99,21 @@ class SplunkClient:
     count_basis = "index_time"
 
     def telemetry_counts(self):
-        return self._post(dict(search=INGESTION, earliest_time="-1h", latest_time="now",
-                               output_mode="json", max_time=20))
+        return self._post(self._request(INGESTION, "-1h"))
 
     def sysmon_profile(self):
-        return self._post(dict(search=SYSMON_PROFILE, earliest_time="-7h", latest_time="+7h",
-                               output_mode="json", max_time=20))
+        return self._post(self._request(SYSMON_PROFILE, "-7h", "+7h"))
 
     def evidence(self):
-        return self._post(dict(search=SYSMON_EVIDENCE, earliest_time="-15m", latest_time="now",
-                               output_mode="json", max_time=20))
+        return self._post(self._request(SYSMON_EVIDENCE, "-15m"))
 
     def _post(self, params):
+        counts = [self._request(EVENT_COUNTS, start) for start in ("-15m", "-7d")]
+        allowed = [*counts, *(dict(p, exec_mode="oneshot") for p in counts),
+                   self._request(INGESTION, "-1h"), self._request(SYSMON_PROFILE, "-7h", "+7h"),
+                   self._request(SYSMON_EVIDENCE, "-15m")]
+        if params not in allowed:
+            raise SplunkError("Unreviewed search request.")
         oneshot = "exec_mode" in params
         path = "/services/search/jobs" if oneshot else "/services/search/v2/jobs/export"
         form = urlencode(params)

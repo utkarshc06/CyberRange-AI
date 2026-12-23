@@ -329,3 +329,5 @@ Run the supplied loopback launcher only. The API rejects cross-origin browser re
 The model adapter reconstructs the outbound packet from approved guide entries and bounded integers. Strict local validation rejects duplicate JSON keys, fabricated citations, new recommendations and invalid finding selections. Providers cannot change risk, ATT&CK, references or response text.
 
 Ollama gets a 30-second HTTP timeout with a 33-second outer deadline for cold loads. Dashboard investigation requests allow 36 seconds. One inference runs per application at a time. A busy model returns deterministic results immediately. There are no automatic retries. An unsuccessful packet waits 30 seconds before another attempt. The local request specifies a 4096-token context and a 512-token output budget. The daemon controls actual hardware allocation.
+
+The masked lab login passes the password directly to the pinned client. It does not populate process environment variables. The reusable Basic authorization value remains sensitive in memory. The Splunk transport checks the complete reviewed request, including the window and output mode, before connecting.

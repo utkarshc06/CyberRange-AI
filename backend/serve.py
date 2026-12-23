@@ -1,6 +1,5 @@
 """Run with python -m backend.serve. Use --check for a single poll."""
 import argparse
-import os
 from tkinter.simpledialog import askstring
 
 import uvicorn
@@ -14,14 +13,7 @@ def login():
     password = askstring("CyberRange AI", "cyberrange_api on 192.168.19.128:8089", show="*")
     if not password:
         raise SystemExit(1)
-    os.environ.update(SPLUNK_URL="https://192.168.19.128:8089",
-                      SPLUNK_USERNAME="cyberrange_api", SPLUNK_PASSWORD=password)
-    del password
-    try:
-        source = AlertClient(lab=True)
-    finally:
-        os.environ.pop("SPLUNK_PASSWORD", None)
-    return source
+    return AlertClient(lab=True, lab_password=password)
 
 
 def main():

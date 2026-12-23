@@ -36,6 +36,26 @@ class LabTests(unittest.TestCase):
         self.factory = self.enterContext(patch("backend.splunk_client.LabConnection"))
         self.client = SplunkClient(lab=True)
 
+    def test_masked_login_does_not_mutate_environment(self):
+        from backend.serve import login
+        sentinel = secrets.token_hex()
+        before = dict(os.environ)
+        with patch("backend.serve.askstring", return_value=sentinel):
+            client = login()
+        self.assertEqual((client.host, client.port), (ADDRESS, 8089))
+        self.assertTrue(before == dict(os.environ))
+        self.assertNotIn(sentinel, repr(client))
+        self.assertNotIn(sentinel, repr(vars(client)))
+
+    def test_reject_unapproved_search_before_transport(self):
+        from backend.queries import SYSMON_EVIDENCE
+        reviewed = self.client._request(SYSMON_EVIDENCE, "-15m")
+        for change in (dict(search="unapproved"), dict(earliest_time="-1h"),
+                       dict(exec_mode="oneshot"), dict(max_time=45)):
+            with self.assertRaisesRegex(SplunkError, "Unreviewed"):
+                self.client._post(dict(reviewed, **change))
+        self.factory.assert_not_called()
+
     def test_account_error_no_retry(self):
         response = self.factory.return_value.getresponse.return_value
         response.status = 500
