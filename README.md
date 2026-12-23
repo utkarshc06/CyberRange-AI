@@ -346,7 +346,7 @@ The first launch adds analyst_reviews and its index. Back up SQLite before upgra
 
 AI settings provides an explicit local model check when Ollama is configured. It queries only the fixed loopback tags endpoint with no evidence. The last timestamped result distinguishes installation from successful inference. Copilot shows end-to-end response time separately from provider request time. Cached selections carry no new inference duration.
 
-Detection rules lists the seven reviewed thresholds, source requirements, base severity points and potential technique mappings. Only SOC-006 has a positive live verification. Partial means source evidence only. Live validation history is independent of the selected time range. ATT&CK links use direct evidence within the current incident snapshot.
+Detection rules lists the seven reviewed thresholds, source requirements, base severity points and potential technique mappings. At the Phase 8.4 baseline only SOC-006 had positive live verification. See Phase 8.5 below for subsequent results. Partial means source evidence only. Live validation history is independent of the selected time range. ATT&CK links use direct evidence within the current incident snapshot.
 
 Infrastructure separates the last successful API call from inferred index activity. Source services remain unverified. Up to 24 successful rolling ingestion totals are kept in memory for the current process, with gaps visible in the poll timestamps. The overlapping windows must not be summed. No queries run on dashboard refresh. Demo has no live history.
 
@@ -357,3 +357,9 @@ The overview uses the latest 100 incidents in the selected range. Activity bins 
 The reviewed Sysmon XML export now checks Event ID 1, the exact Image basename and the exact CommandLine field for SOC-003. It discards the temporary command field before export. Only the existing process name, flag and allowlisted fields reach the collector. Parent fields cannot satisfy the rule. Other source handling, the 15-minute window, 300-row cap, fingerprints and detection thresholds are unchanged. Restart the collector to load a newly reviewed query.
 
 The incident filter includes both boundaries of the rolling interval in UTC epoch seconds. A quiet 24-hour view can coexist with older persisted evidence and active 15-minute ingestion. Select Last 7 days or Last 30 days to review older cases. The database resolves from the project root regardless of the launcher working directory. Analyst reviews leave the incident activity timestamp unchanged.
+
+#### Detection verification
+
+The December 23 lab run observed SOC-007 for the expected Kali-to-Ubuntu echo and SOC-003 after the benign PowerShell marker exercise. The matching SOC-003 observation confirms detection on the updated query. The export does not retain the raw command or a branch identifier, so the individual match cannot independently prove which extraction branch supplied it. SOC-006 retains its prior positive verification. SOC-001, SOC-002, SOC-004 and SOC-005 have related telemetry and offline coverage only. The operator confirmed Nginx and a proxied Juice Shop page, and ingestion returned web_security rows. These do not establish the five qualifying login failures.
+
+Validation labels describe historical checks rather than current service health. Restart running servers to load catalog changes. The test suite uses synthetic temporary evidence only.

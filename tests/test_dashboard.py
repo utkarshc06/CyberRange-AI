@@ -88,7 +88,9 @@ class Dashboard(unittest.IsolatedAsyncioTestCase):
 
     async def test_catalog_is_separate_from_evidence(self):
         rules = (await self.client.get("/rules")).json()
-        self.assertEqual([r["report"][:7] for r in rules if r["live"]=="Live verified"], ["SOC-006"])
+        self.assertEqual([r["report"][:7] for r in rules if r["live"]=="Live verified"], ["SOC-003", "SOC-006", "SOC-007"])
+        self.assertEqual([r["report"][:7] for r in rules if r["live"]=="Partial"],
+                         ["SOC-001","SOC-002","SOC-004","SOC-005"])
         self.assertEqual(rules[6]["severity"], 0)
         self.assertEqual(rules[6]["techniques"], [])
         self.assertIn("XML",rules[2]["limitation"])

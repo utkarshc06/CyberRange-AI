@@ -133,7 +133,9 @@ try {
   await capture("rules-desktop");
   await page.getByLabel("Validation status").selectOption("Live verified");
   await page.getByText("SOC-006 - System Discovery").waitFor();
-  assert.equal(await page.locator(".catalog section").count(), 1);
+  await page.getByText("SOC-003 - Suspicious PowerShell").waitFor();
+  await page.getByText("SOC-007 - Custom Suricata Alert").waitFor();
+  assert.equal(await page.locator(".catalog section").count(), 3);
   await page.getByLabel("Required source").selectOption("Linux sshd");
   await page.getByText(/No rules match/).waitFor();
   await page.setViewportSize({ width: 390, height: 844 });
