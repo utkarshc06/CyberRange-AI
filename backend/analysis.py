@@ -3,7 +3,7 @@ from collections import Counter
 import ipaddress
 import re
 
-from .intelligence import RULES, ALERTS
+from .intelligence import RULES, ALERTS, partition_events
 
 # Technical interpretation, possible objective, two checks, benign explanation,
 # conditional containment and remediation for each rule.
@@ -74,8 +74,9 @@ def facts(data):
     events = data["observed"]
     risk = data["risk"]
     findings, packet = [], []
+    executions, _ = partition_events(events)
     for number, name in RULES.items():
-        group = [e for e in events if e["detection"] == name]
+        group = [e for e in executions if e["detection"] == name]
         if not group:
             continue
         technical, objective, first, second, benign, contain, fix = GUIDE[number]

@@ -11,14 +11,15 @@ from .api import DB, Store, create_app
 from .lab_tls import ADDRESS
 from .collection import telemetry
 from .evidence import scan
+from .intelligence import partition_events
 from .serve import login
 from .splunk_client import SplunkError
 
 
-def discovery_sequence(events):
+def discovery_sequence(events, since=0):
     by_host = {}
-    for e in sorted(events, key=lambda event: event["ts"]):
-        if e.get("sysmon_event_id") != 1 or not e.get("host"):
+    for e in partition_events(events)[0]:
+        if e["ts"] < since or e.get("sysmon_event_id") != 1 or not e.get("host"):
             continue
         if e["kind"] not in {"hostname", "systeminfo", "whoami"}:
             continue
@@ -45,7 +46,7 @@ async def verify(path, since, icmp=False):
                 if not any(e["kind"]=="validation" and e["dst"]==ADDRESS and
                            e["src"]=="192.168.19.130" for e in events):
                     continue
-            elif not discovery_sequence(events):
+            elif not discovery_sequence(detail["observed"], since):
                 continue
             risk = detail["risk"]
             text = (await client.get(url+"/report")).raise_for_status().text

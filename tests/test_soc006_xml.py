@@ -7,6 +7,7 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import Mock
 
+from backend.analysis import facts
 from backend.api import Store
 from backend.evidence import investigation, persist
 from backend.intelligence import detect, normalize
@@ -91,6 +92,32 @@ class XmlDiscovery(unittest.TestCase):
                          dict(third,proc=first["proc"]),dict(third,soc_event="5")]:
             self.assertFalse(detect([first,second,modified])[0])
         self.assertEqual(detect([first,second,dict(third,epoch=first["epoch"]+299)])[0][0][0],6)
+
+    def test_replay_cannot_extend_window(self):
+        first, second, third = self.sample
+        late = dict(first, event_id="e"*32, epoch=first["epoch"]+301)
+        rows = [late, dict(second, epoch=late["epoch"]), dict(third, epoch=late["epoch"]), first]
+        self.assertFalse(detect(rows)[0])
+        self.assertFalse(discovery_sequence(list(map(normalize, rows))))
+        for change in (dict(soc_record="900"), dict(soc_record=""),
+                       dict(soc_utc="2023-11-14 22:18:21.100"), dict(soc_utc="")):
+            self.assertTrue(detect([dict(late, **change), *rows[1:]])[0])
+
+    def test_native_counts_keep_fingerprints_and_original_trigger(self):
+        path = Path(self.enterContext(TemporaryDirectory()))/"temp.db"
+        store = Store(path)
+        late = dict(self.sample[0], event_id="e"*32, epoch=self.sample[0]["epoch"]+400)
+        hits, logins = detect([late, *self.sample])
+        self.assertEqual(persist(path, hits, logins, 300), (1, 4))
+        item = store.read()[0]
+        self.assertEqual(item["triggered"], self.sample[-1]["epoch"])
+        data = investigation(path, item)
+        result, packet = facts(data)
+        self.assertEqual(len(data["observed"]), 4)
+        self.assertEqual(data["risk"]["factors"]["frequency"]["points"], 12)
+        self.assertEqual(result["findings"][0]["count"], 3)
+        self.assertEqual(packet[0]["count"], 3)
+        self.assertEqual(packet[0]["span_seconds"], 2)
 
     def test_lab_attribution_is_exact_and_idempotent(self):
         path = Path(self.enterContext(TemporaryDirectory()))/"temp.db"

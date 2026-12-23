@@ -151,8 +151,27 @@ def detect(rows):
     return detect_events(unique.values())
 
 
+def native_identity(event):
+    """Use only complete Sysmon process identities, never a partial record number."""
+    if (event.get("source") == "main" and event.get("sysmon_event_id") == 1
+            and event.get("host") and event.get("record_id") and event.get("sysmon_utc")):
+        return event["host"], event["record_id"], event["sysmon_utc"], event["kind"]
+
+
+def partition_events(observations):
+    """Keep the earliest event time and a stable fingerprint for each execution."""
+    representatives, copies = {}, {}
+    for event in sorted(observations, key=lambda e: (e["ts"], e["key"])):
+        identity = native_identity(event) or event["key"]
+        if identity in representatives:
+            copies.setdefault(representatives[identity]["key"], []).append(event)
+        else:
+            representatives[identity] = event
+    return list(representatives.values()), copies
+
+
 def detect_events(observations):
-    events = sorted(observations, key=lambda e: (e["ts"], e["key"]))
+    events, copies = partition_events(observations)
     groups = {}
     logins = []
     for e in events:
@@ -186,6 +205,10 @@ def detect_events(observations):
             else:
                 hits.append((rule, window))
             last = event["ts"]
+    # Restore audit evidence only after deciding which windows qualify.
+    for rule, group in hits:
+        if rule == 6:
+            group.extend([copy for e in group for copy in copies.get(e["key"], ())])
     return hits, logins
 
 

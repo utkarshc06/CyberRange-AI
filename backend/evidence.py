@@ -4,7 +4,7 @@ import json
 import sqlite3
 import time
 
-from .intelligence import RULES, ALERTS, assess, detect, detect_events, normalize, relationship
+from .intelligence import RULES, ALERTS, assess, detect, detect_events, normalize, relationship, native_identity, partition_events
 from .splunk_client import SplunkError
 from .queries import INDEXES
 
@@ -56,10 +56,8 @@ def scan(path, source, window=300, *, cache=None):
 
 
 def reviewed_identity(incident, rule, event):
-    if (rule == 6 and event.get("sysmon_event_id") == 1 and event.get("host")
-            and event.get("record_id") and event.get("sysmon_utc")):
-        return incident, event["host"], event["kind"], event["record_id"], event["sysmon_utc"]
-    return None
+    if rule == 6 and (identity := native_identity(event)):
+        return incident, *identity
 
 
 def persist(path, hits, logins, window):
@@ -83,9 +81,12 @@ def persist(path, hits, logins, window):
 
         def attach(rule, group):
             nonlocal created, added
+            evidence = group
+            if rule == 6:
+                group, _ = partition_events(group)
             incident = None
             inference = None
-            for event in group:
+            for event in evidence:
                 old = db.execute("SELECT incident FROM evidence WHERE key=?", (event["key"],)).fetchone()
                 if old:
                     incident = old[0]
@@ -114,7 +115,7 @@ def persist(path, hits, logins, window):
                 incident = db.execute("INSERT INTO incidents(sid,rule,triggered) VALUES(?,?,?)",
                                       ("direct:"+group[0]["key"], RULES[rule], group[-1]["ts"])).lastrowid
                 created += 1
-            for event in group:
+            for event in evidence:
                 changed = db.execute("""INSERT INTO evidence VALUES(?,?,?,?,?,?)
                     ON CONFLICT(key) DO NOTHING""",
                     (event["key"], incident, rule, event["ts"], json.dumps(event),
@@ -156,8 +157,7 @@ def investigation(path, incident):
         risk = dict(score=None, level=None, factors={}, techniques=[],
                     assessment="Lab validation" if incident["rule"] == ALERTS[7] else
                     "Fired alert only. Underlying behavior unverified.")
-    identities = [(e["host"], e["record_id"], e["sysmon_utc"], e["kind"])
-                  for e in events if e.get("record_id") and e.get("sysmon_utc")]
+    identities = [identity for e in events if (identity := native_identity(e))]
     copies = None
     if len(identities) > len(set(identities)):
         copies = (f"{len(identities)} indexed observations represent {len(set(identities))} "
