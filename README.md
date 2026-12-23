@@ -355,3 +355,5 @@ The overview uses the latest 100 incidents in the selected range. Activity bins 
 ### Phase 8.5 | Operational validation
 
 The reviewed Sysmon XML export now checks Event ID 1, the exact Image basename and the exact CommandLine field for SOC-003. It discards the temporary command field before export. Only the existing process name, flag and allowlisted fields reach the collector. Parent fields cannot satisfy the rule. Other source handling, the 15-minute window, 300-row cap, fingerprints and detection thresholds are unchanged. Restart the collector to load a newly reviewed query.
+
+The incident filter includes both boundaries of the rolling interval in UTC epoch seconds. A quiet 24-hour view can coexist with older persisted evidence and active 15-minute ingestion. Select Last 7 days or Last 30 days to review older cases. The database resolves from the project root regardless of the launcher working directory. Analyst reviews leave the incident activity timestamp unchanged.

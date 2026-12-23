@@ -19,6 +19,21 @@ class Dashboard(unittest.IsolatedAsyncioTestCase):
         self.client = await self.enterAsyncContext(httpx.AsyncClient(
             transport=httpx.ASGITransport(app=app),base_url="http://localhost"))
 
+    async def test_incident_window_uses_last_activity_inclusive_utc(self):
+        from unittest.mock import patch
+        now = 1800000000
+        ages = [0,86400,86401,7*86400,7*86400+1,30*86400,30*86400+1,-1]
+        self.source.fired.return_value = [(str(age),"test",now-age) for age in ages]
+        Store(self.path).ingest(self.source)
+        with patch("backend.dashboard.time.time",return_value=now):
+            for hours in (24,168,720):
+                view=(await self.client.get(f"/dashboard?hours={hours}")).json()
+                self.assertEqual(view["start"],now-hours*3600)
+                self.assertEqual([now-item["triggered"] for item in view["items"]],
+                                 [age for age in ages if 0<=age<=hours*3600])
+        self.assertEqual(len(Store(self.path).read()),len(ages))
+        self.source.evidence.assert_not_called()
+
     async def test_empty_and_range(self):
         self.assertEqual((await self.client.get("/dashboard")).json()["items"], [])
         self.assertEqual((await self.client.get("/dashboard?hours=9999")).status_code,422)
