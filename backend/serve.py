@@ -36,7 +36,7 @@ def main():
             parser.error("Demo cannot run with live collection")
         from .demo import demo_app
         with demo_app() as app:
-            uvicorn.run(app, host="127.0.0.1", port=8766, proxy_headers=False)
+            uvicorn.run(app, host="127.0.0.1", port=8766, proxy_headers=False, access_log=False, limit_concurrency=64)
         return 0
     if not 1 <= args.window <= 900:
         parser.error("window must be 1 to 900 seconds")
@@ -48,7 +48,7 @@ def main():
             from .evidence import scan
             print("Direct", scan(DB, source, args.window))
     else:
-        uvicorn.run(create_app(source, direct=args.direct, window=args.window), host="127.0.0.1", port=8765, proxy_headers=False)
+        uvicorn.run(create_app(source, direct=args.direct, window=args.window), host="127.0.0.1", port=8765, proxy_headers=False, access_log=False, limit_concurrency=64)
     return 0
 
 

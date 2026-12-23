@@ -20,7 +20,7 @@ Open the [SOC dashboard](http://127.0.0.1:8765/) after startup. For a fresh chec
 | [/health](http://127.0.0.1:8765/health) | Poll status, UTC last success, retrieved and inserted counts. Check status even on HTTP 200. |
 | [/incidents](http://127.0.0.1:8765/incidents) | Newest first, limit 1–200 and offset 0–10000000 |
 | /incidents/{id} | Local ID, rule, trigger time in Unix seconds and status |
-| [/docs](http://127.0.0.1:8765/docs) | Interactive API documentation |
+| /rules | Local rule names |
 
 The worker reads [Splunk fired alerts](https://help.splunk.com/en/splunk-enterprise/leverage-rest-apis/rest-api-reference/10.2/search-endpoints/search-endpoint-descriptions) at startup and 60 seconds after each poll completes. It imports all visible retained triggers across permitted namespaces. An incident starts open. Search ID, rule and trigger time form the duplicate key. Incomplete fetches are discarded. A later poll retries. Triggers that expire during downtime may be missed.
 
@@ -321,3 +321,7 @@ The follow-up export contained 115 rows below the cap. Its six native Sysmon row
 Replaying each of two existing genuine incidents in isolated storage produced one incident for three native records. Six additional indexed copies per incident remained visible. Repeating the export inserted nothing. The same nine observations scored 40 by the indexed method and 28 by the native method.
 
 Local qwen3:4b validation used a genuine SOC-006 snapshot. The initial request fell back after 10.060 seconds. A warm request validated in 2.256 seconds including local HTTP overhead. Three local citations matched the snapshot and both recommendations matched approved checks. Copilot reused the validated choice for summary and next steps. Risk explanation remained deterministic. These timings are individual observations.
+
+### Phase 8.3 | Local security
+
+Run the supplied loopback launcher only. The API rejects cross-origin browser requests, nonlocal peers and unexpected hosts. Interactive API documentation is disabled. The process accepts 600 requests per minute, with a separate 30-per-minute investigation limit. Only POST /copilot takes a body (JSON, 8 KiB maximum). The launcher limits concurrent connections and disables access logs. Other processes on the same machine remain in the trust boundary.

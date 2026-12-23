@@ -73,7 +73,7 @@ const api = async (path, body) => {
       ? {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(body),
+          body: path === "/copilot" ? JSON.stringify(body) : undefined,
         }
       : {}),
   });

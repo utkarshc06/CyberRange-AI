@@ -116,7 +116,6 @@ def overview(path, today, iid=None):
 
 def install(app, path, detail, demo=False):
     from fastapi.exceptions import RequestValidationError
-    from fastapi.exception_handlers import request_validation_exception_handler
     from fastapi.responses import JSONResponse
 
     @app.exception_handler(RequestValidationError)
@@ -124,7 +123,7 @@ def install(app, path, detail, demo=False):
         if request.url.path == "/copilot":
             return JSONResponse({"detail": "Use a 1-500 character question and optional positive incident_id."},
                                 status_code=422)
-        return await request_validation_exception_handler(request, exc)
+        return JSONResponse({"detail": "Invalid request"}, status_code=422)
 
     engine = Engine(demo)
     router = APIRouter(dependencies=[Depends(engine.guard)])

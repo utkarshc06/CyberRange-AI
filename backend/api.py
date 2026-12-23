@@ -6,7 +6,7 @@ from pathlib import Path
 import sqlite3
 
 from fastapi import FastAPI, HTTPException, Query
-from starlette.middleware.trustedhost import TrustedHostMiddleware
+from .local_requests import LocalRequests
 
 from .collection import collect, telemetry
 from .evidence import migrate, investigation, observations
@@ -75,8 +75,8 @@ def create_app(source, path=DB, interval=60, *, direct=False, window=300, demo_s
             stop.set()
             await task
 
-    app = FastAPI(title="CyberRange AI", lifespan=lifespan)
-    app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost"])
+    app = FastAPI(title="CyberRange AI", lifespan=lifespan, openapi_url=None)
+
 
     if demo:
         @app.middleware("http")
@@ -90,16 +90,21 @@ def create_app(source, path=DB, interval=60, *, direct=False, window=300, demo_s
     async def health():
         return state.copy()
 
+    def public_record(row):
+        if row["rule"] not in (*RULES.values(), *ALERTS.values()):
+            row["rule"] = "Other fired alert"
+        return row
+
     @app.get("/incidents")
     def incidents(limit: int = Query(50, ge=1, le=200),
                   offset: int = Query(0, ge=0, le=10000000)):
-        return store.read(limit=limit, offset=offset)
+        return [public_record(row) for row in store.read(limit=limit, offset=offset)]
 
     @app.get("/incidents/{incident_id}")
     def incident(incident_id: int):
         if not 0 < incident_id < 2**63 or not (rows := store.read(incident_id)):
             raise HTTPException(404, "Incident not found")
-        return rows[0]
+        return public_record(rows[0])
 
     @app.get("/rules")
     def rules():
@@ -115,7 +120,7 @@ def create_app(source, path=DB, interval=60, *, direct=False, window=300, demo_s
                 WHERE e.rule IS NULL OR e.rule>0 GROUP BY i.id,e.rule
                 ORDER BY coalesce(latest,i.triggered) DESC,i.id DESC,e.rule LIMIT ? OFFSET ?""",
                 (limit, offset))
-            return [dict(incident_id=r["id"], rule=RULES.get(r["number"], r["rule"]),
+            return [dict(incident_id=r["id"], rule=RULES.get(r["number"], public_record(dict(r))["rule"]),
                          origin="direct" if r["number"] else "fired",
                          timestamp=r["latest"] or r["triggered"]) for r in rows]
 
@@ -154,6 +159,7 @@ def create_app(source, path=DB, interval=60, *, direct=False, window=300, demo_s
     install(app, path, detail, demo=demo)
     from .dashboard import install_dashboard
     install_dashboard(app, path, demo=demo)
+    app.add_middleware(LocalRequests)
     return app
 
 
