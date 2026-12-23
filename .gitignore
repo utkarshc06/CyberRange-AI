@@ -38,6 +38,11 @@ reports/
 *incident*.md
 *incident*.html
 *incident*.pdf
+incident-*.txt
+incident-*.json
+*.bak
+*.backup
+backups/
 logs/
 raw/
 exports/

@@ -333,3 +333,5 @@ Ollama gets a 30-second HTTP timeout with a 33-second outer deadline for cold lo
 The masked lab login passes the password directly to the pinned client. It does not populate process environment variables. The reusable Basic authorization value remains sensitive in memory. The Splunk transport checks the complete reviewed request, including the window and output mode, before connecting.
 
 Health responses expose only reviewed failure categories or HTTP status codes. Unexpected exception messages are suppressed.
+
+Save reports and backup copies outside the checkout. Git excludes generated incident text downloads, backup directories and common backup suffixes. Renaming sensitive artifacts can bypass filename rules.
