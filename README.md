@@ -295,3 +295,7 @@ An additive SQLite index matches complete native identities against stored SOC-0
 #### Score interpretation
 
 Risk is calculated on read. Phase 8.2 applies the existing weights, caps and severity boundaries to unique executions. Missing native fields retain fingerprint-based scoring. When copies exist, the detail page and report compare both scores on the same evidence snapshot. The risk API includes the earlier method under indexed_comparison. This reconstruction cannot recover a past snapshot after new evidence arrived. Earlier validation results above remain as observed. No stored incident or historical report is rewritten.
+
+#### Collection diagnostics
+
+Collection details show raw candidate rows, unique fingerprints and the subset with complete Sysmon identities. Duplicate Sysmon rows equal native rows minus distinct identities in the current export, excluding cached observations. Incident details count the displayed evidence snapshot instead. The 300-row warning indicates possible truncation. The last successful direct collection is separate from fired and ingestion polls.

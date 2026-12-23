@@ -137,6 +137,19 @@ class XmlDiscovery(unittest.TestCase):
             self.assertEqual(risk["factors"]["frequency"]["points"], 12)
             self.assertNotIn("indexed_comparison", risk)
 
+    def test_export_counts_exclude_cache_and_incomplete_identities(self):
+        path = Path(self.enterContext(TemporaryDirectory()))/"temp.db"
+        store = Store(path)
+        source = Mock()
+        source.evidence.return_value = [*self.sample, dict(self.sample[0], event_id="e"*32),
+                                        dict(fixture(7, "net"), soc_record="")]
+        stats = scan(path, source, cache={})
+        self.assertEqual((stats["rows"], stats["unique_candidates"]), (5, 5))
+        self.assertEqual((stats["native_rows"], stats["unique_native"], stats["native_duplicates"]),
+                         (4, 3, 1))
+        self.assertEqual(investigation(path, store.read()[0])["event_counts"],
+                         dict(indexed=5, native_rows=4, unique_native=3, native_duplicates=1))
+
     def test_restart_replay_and_isolated_copy(self):
         path = Path(self.enterContext(TemporaryDirectory()))/"temp.db"
         store = Store(path)

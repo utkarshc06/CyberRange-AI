@@ -38,8 +38,11 @@ def scan(path, source, window=300, *, cache=None):
     rows = source.evidence()
     try:
         recent = {k: e for k, e in (cache or {}).items() if now-900 <= e["ts"] <= now}
+        native = []
         for row in rows:
             event = normalize(row)
+            if event and (identity := native_identity(event)):
+                native.append(identity)
             if event:
                 recent[event["key"]] = event
         hits, logins = detect_events(recent.values())
@@ -52,6 +55,8 @@ def scan(path, source, window=300, *, cache=None):
     created, added = _persist(path, hits, logins, window, candidates)
     return dict(rows=len(rows), at_cap=len(rows)==300, matches=len(hits),
                 candidates_by_index={k: sum(r["index"]==k for r in rows) for k in INDEXES},
+                native_rows=len(native), unique_native=len(set(native)),
+                native_duplicates=len(native)-len(set(native)),
                 unique_candidates=len({r["event_id"] for r in rows}),
                 retained=len(cache) if cache is not None else None,
                 created=created, new_observations=added)
@@ -226,6 +231,9 @@ def investigation(path, incident):
                   "distinct Sysmon records. Risk counts each native execution once. "
                   f"Indexed scoring on this same evidence: {risk['indexed_comparison']['score']}/100. "
                   f"Native scoring: {risk['score']}/100.")
+    counts = dict(indexed=len(events), native_rows=len(identities),
+                  unique_native=len(set(identities)),
+                  native_duplicates=len(identities)-len(set(identities)))
     links = [e["inferred_link"] for e in events if e["inferred_link"]]
     return dict(incident=incident, origin="direct" if events else "fired",
-                risk=risk, indexed_copies=copies, inferred_links=links, observed=events, truncated=truncated)
+                risk=risk, event_counts=counts, indexed_copies=copies, inferred_links=links, observed=events, truncated=truncated)

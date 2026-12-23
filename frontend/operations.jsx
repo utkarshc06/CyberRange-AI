@@ -111,7 +111,10 @@ export function Operations({ health }) {
           <Rows
             values={{
               "Export candidates": d.rows,
-              "Unique in export": d.unique_candidates,
+              "Unique fingerprints": d.unique_candidates,
+              "Native Sysmon rows": d.native_rows,
+              "Unique Sysmon records": d.unique_native,
+              "Duplicate Sysmon rows": d.native_duplicates,
               "Retained in window": d.retained,
               "Matching groups": d.matches,
               "New incidents": d.created,

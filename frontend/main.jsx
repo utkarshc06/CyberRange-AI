@@ -470,6 +470,12 @@ function Detail({ id, back, chat }) {
           </section>
           <section className="panel">
             <h2>Evidence timeline</h2>
+            {d.event_counts?.native_rows > 0 && (
+              <p className="mt-3">
+                {d.event_counts.indexed} indexed ? {d.event_counts.unique_native} unique native Sysmon ?{" "}
+                {d.event_counts.native_duplicates} duplicate Sysmon
+              </p>
+            )}
             {d.indexed_copies && <p className="mt-3">{d.indexed_copies}</p>}
             {events.map((e) => (
               <div className="row" key={e.key || "trigger"}>
