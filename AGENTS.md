@@ -35,3 +35,15 @@
 - Attribute only operator-confirmed records by exact host, record ID, command and UTC. Keep indexed copies visible, preserve scoring and never mark unrelated evidence as authorized.
 - The original search missed XML records without pre-extracted EventCode and Image. The corrected export produced a real SOC-006 incident, verified through the dashboard and downloaded report. Allow at least two minutes for forwarding and the next scheduled poll before assessing a manual test.
 - On 2026-12-22, the scheduled collector verified direct incident #2 from three distinct new Sysmon records, Medium 28, T1082 and T1033. Chrome verified the timeline and report. Treat these IDs and values as historical validation results only, never as fixtures or a classification rule. Re-indexed copies in #1 carried distinct fingerprints and affected frequency scoring.
+
+## Git workflow for every phase
+
+1. Implement each feature independently. Keep unrelated changes separate.
+2. Run relevant tests and regression tests.
+3. Review the diff for credentials, sensitive data and unintended changes.
+4. Stage only relevant files and inspect the staged diff before committing.
+5. Create a descriptive commit using feat, fix, security, test, docs, refactor or chore. Never create artificial commits or fabricate history.
+6. Verify the repository is private and push reviewed commits to origin/main. Never force-push or expose sensitive runtime files.
+7. Verify that local main and the remote branch match and report the commit hash.
+
+Routine commits and pushes are authorized. Ask for approval for destructive operations, visibility changes, security-sensitive exceptions or unresolved Git conflicts.
