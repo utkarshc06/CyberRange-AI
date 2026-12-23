@@ -12,7 +12,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, ConfigDict, Field
 
 from .analysis import facts, prioritize, safe_ip, ref
-from .providers import configured
+from .providers import configured, Ollama
 from .intelligence import RULES, ALERTS
 
 
@@ -65,7 +65,8 @@ class Engine:
                 self.busy = True
                 choice = None
                 try:
-                    async with asyncio.timeout(13):
+                    deadline = Ollama.request_timeout + 3 if isinstance(self.provider, Ollama) else 13
+                    async with asyncio.timeout(deadline):
                         selected = await self.provider.select(packet)
                     prioritize(result, packet, selected)
                     choice = selected

@@ -68,7 +68,7 @@ const stamp = (t) =>
 const api = async (path, body) => {
   const r = await fetch(path, {
     cache: "no-store",
-    signal: AbortSignal.timeout(17000),
+    signal: AbortSignal.timeout(body ? 36000 : 17000),
     ...(body
       ? {
           method: "POST",

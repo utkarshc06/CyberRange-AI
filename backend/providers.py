@@ -48,11 +48,15 @@ def distinct_keys(pairs):
 
 
 class Remote:
+    request_timeout = 10
+
     def __init__(self, model, key=None):
         self.model = model
         self._key = key
 
-    async def select(self, packet, *, timeout=10):
+    async def select(self, packet, *, timeout=None):
+        if timeout is None:
+            timeout = self.request_timeout
         prompt = ("Act as a defensive SOC analyst. Return JSON only. Order all finding IDs "
                   "once by investigation priority. Choose focus as the most relevant finding ID "
                   "and check as the zero-based index of its best investigation step. "
@@ -94,12 +98,13 @@ QWEN_MODEL = "qwen3:4b"
 
 class Ollama(Remote):
     name = "ollama"
+    request_timeout = 30
 
     def request(self, prompt):
         body = {
             "model": self.model, "stream": False, "format": SCHEMA,
             "messages": [{"role": "user", "content": prompt}],
-            "options": {"temperature": 0, "num_predict": 512}}
+            "options": {"temperature": 0, "num_predict": 512, "num_ctx": 4096}}
 
         if self.model == QWEN_MODEL:
             body["think"] = False

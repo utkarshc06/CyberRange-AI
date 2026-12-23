@@ -1,4 +1,5 @@
 """No Splunk or model traffic. Temporary SQLite and synthetic observations only."""
+import asyncio
 import json
 import os
 from pathlib import Path
@@ -126,6 +127,31 @@ class CopilotTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(result["mode"], "deterministic")
             self.assertEqual(result["reason"], "provider unavailable or invalid")
             self.assertNotIn("confirmed compromise", json.dumps(result))
+
+    async def test_ollama_busy_timeout_and_backoff(self):
+        provider = Ollama("qwen3:4b")
+        self.assertEqual(provider.request_timeout, 30)
+        self.assertEqual(Gemini.request_timeout, 10)
+        self.assertEqual(provider.request("test")[2]["options"]["num_ctx"], 4096)
+        started, release = asyncio.Event(), asyncio.Event()
+        async def wait_for_model(packet):
+            started.set()
+            await release.wait()
+            raise TimeoutError
+        provider.select = AsyncMock(side_effect=wait_for_model)
+        client = await self.connect(provider)
+        path = "/incidents/1/analysis"
+        first = asyncio.create_task(client.post(path))
+        await asyncio.wait_for(started.wait(), timeout=3)
+        try:
+            second = (await client.post(path)).json()
+            self.assertEqual(second["reason"], "provider busy")
+            self.assertEqual(second["mode"], "deterministic")
+        finally:
+            release.set()
+        self.assertEqual((await first).json()["mode"], "deterministic")
+        self.assertEqual((await client.post(path)).json()["reason"], "provider unavailable or invalid")
+        provider.select.assert_awaited_once()
 
     async def test_unavailable(self):
         for exc in [TimeoutError("secret"), ValueError("secret"), ConnectionError("secret")]:
