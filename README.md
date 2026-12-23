@@ -96,3 +96,5 @@ With Chrome installed and the bundle built, run the offline suite and browser ch
 ~~~
 
 Phase 9 passed 113 tests and both Chrome flows. This single-workstation lab has no independent penetration assessment. Delayed forwarding and export limits can hide events. Future work includes paired timing measurements, live verification of the new PowerShell identity path and positive validation of four partial rules. [Troubleshooting](docs/troubleshooting.md)
+
+[Portfolio and interview guide](docs/portfolio.md) · [Private release checklist](docs/release-checklist.md)
