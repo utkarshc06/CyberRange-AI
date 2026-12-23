@@ -10,7 +10,7 @@ from unittest.mock import Mock
 from backend.analysis import facts
 from backend.api import Store
 from backend.evidence import investigation, persist, scan
-from backend.intelligence import detect, normalize
+from backend.intelligence import assess, detect, normalize
 from backend.lab_review import mark_discovery
 from backend.queries import SYSMON_EVIDENCE
 from backend.reports import report
@@ -114,10 +114,28 @@ class XmlDiscovery(unittest.TestCase):
         data = investigation(path, item)
         result, packet = facts(data)
         self.assertEqual(len(data["observed"]), 4)
-        self.assertEqual(data["risk"]["factors"]["frequency"]["points"], 12)
+        self.assertEqual(data["risk"]["indexed_comparison"]["factors"]["frequency"]["points"], 12)
+        self.assertEqual(data["risk"]["factors"]["frequency"]["points"], 8)
+        self.assertIn("Indexed scoring", report(data))
         self.assertEqual(result["findings"][0]["count"], 3)
         self.assertEqual(packet[0]["count"], 3)
         self.assertEqual(packet[0]["span_seconds"], 2)
+
+    def test_native_risk_is_replay_invariant(self):
+        events = list(map(normalize, self.sample))
+        original = assess(events)
+        replay = assess(events + [dict(events[0], key=f"{i+100:032x}") for i in range(8)])
+        comparison = replay.pop("indexed_comparison")
+        self.assertEqual(replay, original)
+        self.assertGreater(comparison["score"], original["score"])
+
+    def test_risk_keeps_incomplete_and_distinct_records(self):
+        events = list(map(normalize, self.sample))
+        for change in (dict(host="other"), dict(record_id="999"), dict(sysmon_utc=None),
+                       dict(record_id=None), dict(kind="net")):
+            risk = assess(events + [dict(events[0], key="f"*32, **change)])
+            self.assertEqual(risk["factors"]["frequency"]["points"], 12)
+            self.assertNotIn("indexed_comparison", risk)
 
     def test_restart_replay_and_isolated_copy(self):
         path = Path(self.enterContext(TemporaryDirectory()))/"temp.db"

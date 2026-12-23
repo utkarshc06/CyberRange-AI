@@ -105,6 +105,17 @@ def relationship(a, b, window):
 
 
 def assess(events):
+    # Historical reports used indexed fingerprints. Keep that comparison explicit.
+    if not any(native_identity(e) for e in events):
+        return _score(events)
+    unique, copies = partition_events(events)
+    risk = _score(unique)
+    if copies:
+        risk["indexed_comparison"] = _score(events)
+    return risk
+
+
+def _score(events):
     kinds = Counter(e["kind"] for e in events)
     attempts = {}
     for e in sorted(events, key=lambda x: x["ts"]):

@@ -223,7 +223,9 @@ def investigation(path, incident):
     copies = None
     if len(identities) > len(set(identities)):
         copies = (f"{len(identities)} indexed observations represent {len(set(identities))} "
-                  "distinct Sysmon records. Frequency scoring counts indexed fingerprints.")
+                  "distinct Sysmon records. Risk counts each native execution once. "
+                  f"Indexed scoring on this same evidence: {risk['indexed_comparison']['score']}/100. "
+                  f"Native scoring: {risk['score']}/100.")
     links = [e["inferred_link"] for e in events if e["inferred_link"]]
     return dict(incident=incident, origin="direct" if events else "fired",
                 risk=risk, indexed_copies=copies, inferred_links=links, observed=events, truncated=truncated)
