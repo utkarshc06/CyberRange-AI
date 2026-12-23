@@ -337,3 +337,5 @@ Health responses expose only reviewed failure categories or HTTP status codes. U
 Save reports and backup copies outside the checkout. Git excludes generated incident text downloads, backup directories and common backup suffixes. Renaming sensitive artifacts can bypass filename rules.
 
 In Infrastructure, expand Timing sample for each index with candidates. A negative difference smaller than one second can reflect timestamp precision. Larger negative offsets need clock and extraction checks. Counts are diagnostic observations only and never change detection thresholds or scoring.
+
+Read the [security policy](SECURITY.md), [threat model](docs/threat-model.md) and [Phase 8.3 review](docs/security-hardening.md) for deployment precautions, timing checks and the detection backlog.
