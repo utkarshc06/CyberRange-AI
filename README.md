@@ -363,3 +363,5 @@ The incident filter includes both boundaries of the rolling interval in UTC epoc
 The December 23 lab run observed SOC-007 for the expected Kali-to-Ubuntu echo and SOC-003 after the benign PowerShell marker exercise. The matching SOC-003 observation confirms detection on the updated query. The export does not retain the raw command or a branch identifier, so the individual match cannot independently prove which extraction branch supplied it. SOC-006 retains its prior positive verification. SOC-001, SOC-002, SOC-004 and SOC-005 have related telemetry and offline coverage only. The operator confirmed Nginx and a proxied Juice Shop page, and ingestion returned web_security rows. These do not establish the five qualifying login failures.
 
 Validation labels describe historical checks rather than current service health. Restart running servers to load catalog changes. The test suite uses synthetic temporary evidence only.
+
+See the [Phase 8.5 operational record](docs/phase-8-5.md) for the live and historical checks, limitations and restart procedure.
