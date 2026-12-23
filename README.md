@@ -369,3 +369,5 @@ See the [Phase 8.5 operational record](docs/phase-8-5.md) for the live and histo
 ### Phase 9 | Native PowerShell identity
 
 The approved export adds only the xml_ps discriminator. For future matching XML records, the existing native execution pipeline uses host, Event ID 1, record number, UTC and executable basename. The two PowerShell basenames remain distinct. Incomplete identities remain fingerprint-based. Existing observations are never backfilled from timestamp proximity. Back up SQLite before startup adds the lookup index.
+
+Copy lab.example.toml to ignored lab.local.toml before live use. Configure the pinned lab address, certificate name, independently verified SHA-256 digest, search account and approved validation source. Keep passwords out of this file.

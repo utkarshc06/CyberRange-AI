@@ -305,7 +305,7 @@ export function Operations({ health, provider }) {
           <div>
             <Database />
             <b>{demo ? "Simulated data" : "Splunk Enterprise"}</b>
-            <p>{demo ? "No connection" : "192.168.19.128 · TLS 8089"}</p>
+            <p>{demo ? "No connection" : "Pinned lab connection · TLS 8089"}</p>
             <p>
               {demo
                 ? "Synthetic"

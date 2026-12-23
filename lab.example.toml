@@ -1,0 +1,5 @@
+address = "192.0.2.1"
+name = "splunk.example.invalid"
+sha256 = "REPLACE_WITH_VERIFIED_SHA256"
+username = "replace_me"
+validation_source = "192.0.2.2"

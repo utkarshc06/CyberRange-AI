@@ -8,7 +8,7 @@ import time
 import httpx
 
 from .api import DB, Store, create_app
-from .lab_tls import ADDRESS
+from .lab_tls import ADDRESS, VALIDATION_SOURCE
 from .collection import telemetry
 from .evidence import scan
 from .intelligence import partition_events
@@ -44,7 +44,7 @@ async def verify(path, since, icmp=False):
             events = [e for e in detail["observed"] if e["ts"] >= since]
             if icmp:
                 if not any(e["kind"]=="validation" and e["dst"]==ADDRESS and
-                           e["src"]=="192.168.19.130" for e in events):
+                           e["src"]==VALIDATION_SOURCE for e in events):
                     continue
             elif not discovery_sequence(detail["observed"], since):
                 continue
@@ -77,7 +77,7 @@ def main():
     print("Fired retrieved and inserted", store.ingest(source))
     since = int(time.time())
     if args.icmp:
-        print("Manually send one approved echo from Kali 192.168.19.130 to 192.168.19.128.")
+        print(f"Manually send one approved echo from Kali {VALIDATION_SOURCE} to {ADDRESS}.")
     else:
         print("Manually run hostname.exe, whoami.exe and systeminfo.exe once on the monitored Windows host.")
     input("Press Enter after completing the exercise. ")

@@ -95,3 +95,22 @@ class LabTests(unittest.TestCase):
         with self.assertRaisesRegex(SplunkError, "Unclassified"):
             self.client.event_counts()
         self.factory.assert_called_once()
+
+class SettingsTests(unittest.TestCase):
+    def test_missing_pin_blocks_live_tls(self):
+        with patch("backend.lab_tls.FINGERPRINT", ""):
+            with self.assertRaisesRegex(ValueError, "Configure"):
+                lab_context()
+
+    def test_placeholder_and_unexpected_fields_rejected(self):
+        from pathlib import Path
+        from backend.lab_tls import settings
+        example = Path("lab.example.toml").read_text()
+        valid = example.replace("REPLACE_WITH_VERIFIED_SHA256", "a" * 64)
+        path = MagicMock()
+        path.read_text.return_value = valid
+        self.assertEqual(settings(path)[2], "a" * 64)
+        for invalid in (example, valid + 'extra = "unexpected"', valid.replace("192.0.2.1", "8.8.8.8")):
+            path.read_text.return_value = invalid
+            with self.assertRaises(ValueError):
+                settings(path)

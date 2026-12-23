@@ -8,7 +8,7 @@ import os
 import ssl
 from urllib.parse import urlencode, urlsplit
 
-from .lab_tls import ADDRESS, LabConnection, lab_context
+from .lab_tls import ADDRESS, USERNAME, LabConnection, lab_context
 from .queries import EVENT_COUNTS, INDEXES, SYSMON_EVIDENCE, INGESTION, SYSMON_PROFILE
 
 
@@ -70,7 +70,7 @@ class SplunkClient:
         except ValueError:
             raise SplunkError("Check HTTPS SPLUNK_URL and positive timeout up to 300 seconds.") from None
 
-        user = "cyberrange_api" if lab_password is not None else required("SPLUNK_USERNAME")
+        user = USERNAME if lab_password is not None else required("SPLUNK_USERNAME")
         password = lab_password if lab_password is not None else required("SPLUNK_PASSWORD")
         if ":" in user:
             raise SplunkError("Invalid SPLUNK_USERNAME.")

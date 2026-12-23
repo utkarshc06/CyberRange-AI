@@ -10,7 +10,7 @@ from .splunk_client import SplunkError
 
 
 def login():
-    password = askstring("CyberRange AI", "cyberrange_api on 192.168.19.128:8089", show="*")
+    password = askstring("CyberRange AI", "Search account password for pinned lab server", show="*")
     if not password:
         raise SystemExit(1)
     return AlertClient(lab=True, lab_password=password)
